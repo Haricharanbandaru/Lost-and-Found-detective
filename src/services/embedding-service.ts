@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { getServerEnv } from "@/lib/env";
 import { parseAndValidateImageDataUrl, sanitizeUntrustedText } from "@/lib/sanitize";
 import type { LostFoundRepository } from "@/storage/repository";
-import { getGeminiClient, type GeminiClientLike } from "./gemini-client";
+import { getGeminiClient, withGeminiTimeout, type GeminiClientLike } from "./gemini-client";
 
 const EMBEDDING_DIMENSIONALITY = 768;
 
@@ -116,14 +116,16 @@ export async function generateItemEmbedding(
       });
     }
 
-    const result = await client.models.embedContent({
-      model: env.GEMINI_EMBEDDING_MODEL,
-      contents: [{ role: "user", parts }],
-      config: {
-        outputDimensionality: EMBEDDING_DIMENSIONALITY,
-        taskType: "SEMANTIC_SIMILARITY",
-      },
-    });
+    const result = await withGeminiTimeout(
+      client.models.embedContent({
+        model: env.GEMINI_EMBEDDING_MODEL,
+        contents: [{ role: "user", parts }],
+        config: {
+          outputDimensionality: EMBEDDING_DIMENSIONALITY,
+          taskType: "SEMANTIC_SIMILARITY",
+        },
+      }),
+    );
 
     const values = result.embeddings?.[0]?.values;
     if (!values || values.length === 0) {

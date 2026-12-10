@@ -11,7 +11,12 @@ import {
   wrapUntrustedXml,
 } from "@/lib/sanitize";
 import type { LostFoundRepository } from "@/storage/repository";
-import { getGeminiClient, type GeminiClientLike } from "./gemini-client";
+import {
+  GEMINI_INTERACTION_REQUEST_OPTIONS,
+  getGeminiClient,
+  withGeminiTimeout,
+  type GeminiClientLike,
+} from "./gemini-client";
 
 const CATEGORY_KEYWORDS: Record<string, string[]> = {
   bag: ["backpack", "bag", "tote", "duffel", "purse", "satchel", "kanken", "luggage"],
@@ -207,18 +212,23 @@ export async function analyzeItemAttributes(
       });
     }
 
-    const interaction = await client.interactions.create({
-      model: env.GEMINI_MODEL,
-      system_instruction:
-        "You are a forensic Lost & Found analyst. Extract concise, accurate item attributes from text and images as JSON matching the schema.",
-      input: contentParts,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: ATTRIBUTES_RESPONSE_JSON_SCHEMA,
-      },
-      store: false,
-    });
+    const interaction = await withGeminiTimeout(
+      client.interactions.create(
+        {
+          model: env.GEMINI_MODEL,
+          system_instruction:
+            "You are a forensic Lost & Found analyst. Extract concise, accurate item attributes from text and images as JSON matching the schema.",
+          input: contentParts,
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: ATTRIBUTES_RESPONSE_JSON_SCHEMA,
+          },
+          store: false,
+        },
+        GEMINI_INTERACTION_REQUEST_OPTIONS,
+      ),
+    );
 
     const rawText = interaction.output_text?.trim();
     if (!rawText) {

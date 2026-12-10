@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ItemType } from "@/domain/schemas";
 import { compressImageFile } from "@/lib/image-compress";
 
@@ -26,11 +26,7 @@ interface ReportFormProps {
 export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }: ReportFormProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [occurredAt, setOccurredAt] = useState(() => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    return now.toISOString().slice(0, 16);
-  });
+  const [occurredAt, setOccurredAt] = useState("2026-12-10T12:00");
   const [locationName, setLocationName] = useState("JRD Tata Memorial Library, Bengaluru");
   const [lat, setLat] = useState("13.0219");
   const [lng, setLng] = useState("77.5671");
@@ -39,6 +35,21 @@ export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }
   const [privateNote, setPrivateNote] = useState("");
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) {
+        return;
+      }
+      const now = new Date();
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+      setOccurredAt(now.toISOString().slice(0, 16));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleImageChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];

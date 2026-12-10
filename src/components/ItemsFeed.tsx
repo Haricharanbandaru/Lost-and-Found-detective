@@ -88,7 +88,10 @@ export function ItemsFeed({ items, filter, onFilterChange }: ItemsFeedProps) {
                 <p style={{ margin: 0, fontSize: "0.9rem" }}>{item.description}</p>
 
                 <p className="hint" style={{ marginTop: "auto", paddingTop: "0.4rem" }}>
-                  {item.location.name} · {new Date(item.occurredAt).toLocaleString()}
+                  {item.location.name} ·{" "}
+                  <time dateTime={item.occurredAt} suppressHydrationWarning>
+                    {new Date(item.occurredAt).toLocaleString()}
+                  </time>
                 </p>
 
                 {item.attributes ? (

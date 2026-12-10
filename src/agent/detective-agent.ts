@@ -14,7 +14,12 @@ import { getServerEnv } from "@/lib/env";
 import { sanitizeUntrustedText, wrapUntrustedXml } from "@/lib/sanitize";
 import { analyzeItemAttributes } from "@/services/analysis-service";
 import { generateItemEmbedding } from "@/services/embedding-service";
-import { getGeminiClient, type GeminiClientLike } from "@/services/gemini-client";
+import {
+  GEMINI_INTERACTION_REQUEST_OPTIONS,
+  getGeminiClient,
+  withGeminiTimeout,
+  type GeminiClientLike,
+} from "@/services/gemini-client";
 import { prefilterCandidates, scoreCandidateMatch } from "@/services/matching-service";
 import {
   generateVerificationQuestions,
@@ -116,14 +121,19 @@ async function pickNextToolWithGemini(
       "Select the single most appropriate tool function to advance this Lost & Found case.",
     ].join("\n");
 
-    const interaction = await client.interactions.create({
-      model: env.GEMINI_MODEL,
-      system_instruction:
-        "You are the Lost & Found Detective workflow orchestrator. Choose exactly one allowed function call based on the current item state.",
-      input: prompt,
-      tools: declarations,
-      store: false,
-    });
+    const interaction = await withGeminiTimeout(
+      client.interactions.create(
+        {
+          model: env.GEMINI_MODEL,
+          system_instruction:
+            "You are the Lost & Found Detective workflow orchestrator. Choose exactly one allowed function call based on the current item state.",
+          input: prompt,
+          tools: declarations,
+          store: false,
+        },
+        GEMINI_INTERACTION_REQUEST_OPTIONS,
+      ),
+    );
 
     const fnStep = interaction.steps.find((step) => step.type === "function_call");
     if (!fnStep || fnStep.type !== "function_call") {
