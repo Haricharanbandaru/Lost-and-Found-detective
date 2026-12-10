@@ -6,6 +6,7 @@ import type {
   NotificationRecord,
   PublicItemView,
   RecoveryRecord,
+  WorkflowStatus,
 } from "@/domain/schemas";
 
 export interface WorkspaceMatchEntry {
@@ -38,15 +39,69 @@ interface WorkspacePanelProps {
   activeItemId: string;
   accessToken: string;
   workspace: WorkspaceData | null;
+  loading: boolean;
   onTokenChange: (itemId: string, token: string) => void;
   onRefreshWorkspace: () => Promise<void>;
   onAnnounce: (message: string, tone?: "info" | "success" | "error") => void;
+}
+
+const PROGRESS_STAGES: Array<{ key: WorkflowStatus; label: string }> = [
+  { key: "reported", label: "Reported" },
+  { key: "analysed", label: "Analysed" },
+  { key: "matched", label: "Matched" },
+  { key: "verifying", label: "Verifying" },
+  { key: "verified", label: "Verified" },
+  { key: "notified", label: "Notified" },
+  { key: "recovery_arranged", label: "Recovery" },
+  { key: "closed", label: "Closed" },
+];
+
+function getStepVisualState(
+  stepKey: WorkflowStatus,
+  currentStatus: WorkflowStatus,
+): "done" | "current" | "alert" | "pending" {
+  if (currentStatus === "manual_review" || currentStatus === "rejected") {
+    const idx = PROGRESS_STAGES.findIndex((s) => s.key === stepKey);
+    if (idx <= 3) {
+      return "done";
+    }
+    if (stepKey === "verified") {
+      return "alert";
+    }
+    return "pending";
+  }
+
+  const currentIdx = PROGRESS_STAGES.findIndex((s) => s.key === currentStatus);
+  const stepIdx = PROGRESS_STAGES.findIndex((s) => s.key === stepKey);
+  if (stepIdx < currentIdx) {
+    return "done";
+  }
+  if (stepIdx === currentIdx) {
+    return currentStatus === "closed" ? "done" : "current";
+  }
+  return "pending";
+}
+
+function ScoreBar({ label, value }: { label: string; value: number }) {
+  const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+  return (
+    <div>
+      <div className="row-wrap" style={{ justifyContent: "space-between", fontSize: "0.8rem" }}>
+        <span>{label}</span>
+        <strong>{pct}%</strong>
+      </div>
+      <div className="score-bar-track" aria-hidden="true">
+        <div className="score-bar-fill" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
 }
 
 export function WorkspacePanel({
   activeItemId,
   accessToken,
   workspace,
+  loading,
   onTokenChange,
   onRefreshWorkspace,
   onAnnounce,
@@ -63,6 +118,19 @@ export function WorkspacePanel({
   async function handleLoadCase(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     onTokenChange(lookupId.trim(), lookupToken.trim());
+  }
+
+  async function handleCopyCredentials() {
+    if (!activeItemId || !accessToken) {
+      return;
+    }
+    const text = `Case Item ID: ${activeItemId}\nSigned Access Token: ${accessToken}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      onAnnounce("Case ID and signed access token copied to clipboard.", "success");
+    } catch {
+      onAnnounce("Could not access clipboard. Copy your Item ID shown below.", "error");
+    }
   }
 
   async function handleVerifySubmit(
@@ -205,66 +273,105 @@ export function WorkspacePanel({
 
   return (
     <section aria-labelledby="workspace-heading" className="card">
-      <h2 id="workspace-heading" style={{ marginTop: 0 }}>
-        Private Case Workspace
-      </h2>
-      <p className="hint" style={{ marginBottom: "0.75rem" }}>
-        Protected by a signed HMAC-SHA256 secret token issued per report.
+      <div
+        className="row-wrap"
+        style={{ justifyContent: "space-between", marginBottom: "0.25rem" }}
+      >
+        <h2 id="workspace-heading" style={{ margin: 0 }}>
+          Case Workspace
+        </h2>
+        {workspace && activeItemId && accessToken ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleCopyCredentials}
+          >
+            Copy case ID and token
+          </button>
+        ) : null}
+      </div>
+      <p className="hint" style={{ marginBottom: "0.85rem" }}>
+        Protected by your signed HMAC-SHA256 secret token. Opens automatically after submitting a
+        report.
       </p>
 
-      <form onSubmit={handleLoadCase} className="subcard" style={{ marginBottom: "1rem" }}>
-        <div className="field">
-          <label htmlFor="lookup-item-id">Case Item ID</label>
-          <input
-            id="lookup-item-id"
-            type="text"
-            value={lookupId}
-            onChange={(e) => setLookupId(e.target.value)}
-            placeholder="Paste item ID"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="lookup-token">Signed Access Token</label>
-          <input
-            id="lookup-token"
-            type="password"
-            value={lookupToken}
-            onChange={(e) => setLookupToken(e.target.value)}
-            placeholder="Paste access token"
-          />
-        </div>
-        <button type="submit" className="btn btn-secondary">
-          Load Protected Case
-        </button>
-      </form>
+      <details className="advanced-box" style={{ marginBottom: "1rem" }}>
+        <summary>Open an existing case with Item ID &amp; token</summary>
+        <form onSubmit={handleLoadCase} style={{ marginTop: "0.7rem" }}>
+          <div className="field">
+            <label htmlFor="lookup-item-id">Case Item ID</label>
+            <input
+              id="lookup-item-id"
+              type="text"
+              value={lookupId}
+              onChange={(e) => setLookupId(e.target.value)}
+              placeholder="Paste item ID"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="lookup-token">Signed Access Token</label>
+            <input
+              id="lookup-token"
+              type="password"
+              value={lookupToken}
+              onChange={(e) => setLookupToken(e.target.value)}
+              placeholder="Paste access token"
+            />
+          </div>
+          <button type="submit" className="btn btn-secondary btn-sm">
+            Load Protected Case
+          </button>
+        </form>
+      </details>
 
-      {!workspace ? (
-        <p className="hint">
-          Submit a report on the left (or paste an existing Item ID and signed token above) to
-          inspect matches, answer verification questions, view notifications, and coordinate
-          recovery.
-        </p>
+      {loading ? (
+        <div className="subcard" role="status">
+          <p style={{ margin: 0, fontWeight: 600 }}>Loading protected case workspace...</p>
+        </div>
+      ) : !workspace ? (
+        <div className="subcard">
+          <p style={{ margin: 0, fontWeight: 600 }}>No active case open yet.</p>
+          <p className="hint" style={{ marginTop: "0.3rem" }}>
+            Submit a lost or found report on the left—or click <strong>Try demo</strong> above—to
+            track progress, view AI match scores, answer private verification questions, and arrange
+            pickup.
+          </p>
+        </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div className="subcard">
             <div className="row-wrap" style={{ justifyContent: "space-between" }}>
               <strong>{workspace.item.title}</strong>
-              <span className="badge verified">{workspace.item.status.replace("_", " ")}</span>
+              <span className="badge badge-verified">
+                {workspace.item.status.replace("_", " ")}
+              </span>
             </div>
-            <p className="hint" style={{ marginTop: "0.4rem" }}>
-              Item ID: <code>{workspace.item.id}</code> | Analysis:{" "}
-              {workspace.item.analysisSource ?? "pending"}
+            <p className="hint" style={{ marginTop: "0.35rem" }}>
+              Case ID: <code>{workspace.item.id}</code> · Analysis:{" "}
+              {workspace.item.analysisSource ?? "pending"} · Your contact:{" "}
+              {workspace.ownerPrivateInfo.contactInfo}
             </p>
-            <p className="hint">Your contact: {workspace.ownerPrivateInfo.contactInfo}</p>
-            {activeItemId && accessToken ? (
-              <p className="hint" style={{ wordBreak: "break-all" }}>
-                Active token saved in session (<code>{accessToken.slice(0, 18)}...</code>)
-              </p>
-            ) : null}
+
+            <ol className="progress-track" aria-label="Case workflow progress">
+              {PROGRESS_STAGES.map((stage) => {
+                const state = getStepVisualState(stage.key, workspace.item.status);
+                const label =
+                  state === "alert"
+                    ? workspace.item.status === "manual_review"
+                      ? "Manual Review"
+                      : "Rejected"
+                    : stage.label;
+                return (
+                  <li key={stage.key} className={`progress-step ${state}`}>
+                    {label}
+                  </li>
+                );
+              })}
+            </ol>
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5rem" }}>In-App Notifications</h3>
+            <h3 style={{ margin: "0 0 0.5rem", fontSize: "1rem" }}>In-App Notifications</h3>
             {workspace.notifications.length === 0 ? (
               <p className="hint">No notifications yet.</p>
             ) : (
@@ -278,14 +385,14 @@ export function WorkspacePanel({
                       ) : (
                         <button
                           type="button"
-                          className="btn btn-secondary"
+                          className="btn btn-secondary btn-sm"
                           onClick={() => handleMarkRead(note.id)}
                         >
                           Mark read
                         </button>
                       )}
                     </div>
-                    <p style={{ margin: "0.35rem 0 0" }}>{note.message}</p>
+                    <p style={{ margin: "0.35rem 0 0", fontSize: "0.9rem" }}>{note.message}</p>
                   </li>
                 ))}
               </ul>
@@ -293,9 +400,16 @@ export function WorkspacePanel({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5rem" }}>Matches &amp; Ownership Verification</h3>
+            <h3 style={{ margin: "0 0 0.5rem", fontSize: "1rem" }}>
+              Matches &amp; Ownership Verification
+            </h3>
             {workspace.matches.length === 0 ? (
-              <p className="hint">No candidate matches exceeded the threshold yet.</p>
+              <div className="subcard">
+                <p style={{ margin: 0, fontWeight: 600 }}>No match above threshold yet.</p>
+                <p className="hint" style={{ marginTop: "0.25rem" }}>
+                  Your report is analysed and waiting for a matching opposite report within range.
+                </p>
+              </div>
             ) : (
               <ul className="item-list">
                 {workspace.matches.map((entry) => {
@@ -305,20 +419,22 @@ export function WorkspacePanel({
                   return (
                     <li key={match.id} className="subcard">
                       <div className="row-wrap" style={{ justifyContent: "space-between" }}>
-                        <strong>
-                          Match {Math.round(match.score * 100)}% —{" "}
-                          {counterpartyItem?.title ?? "Matched Item"}
-                        </strong>
-                        <span className="badge">{match.status.replace("_", " ")}</span>
+                        <strong>{counterpartyItem?.title ?? "Matched Item"}</strong>
+                        <span className="badge badge-info">
+                          {Math.round(match.score * 100)}% Match
+                        </span>
                       </div>
 
-                      <p className="hint" style={{ margin: "0.35rem 0" }}>
-                        Score breakdown: Attr {Math.round(match.breakdown.attributeScore * 100)}% ·
-                        Semantic {Math.round(match.breakdown.semanticScore * 100)}% · Time{" "}
-                        {Math.round(match.breakdown.timeScore * 100)}% · Location{" "}
-                        {Math.round(match.breakdown.locationScore * 100)}%
+                      <div className="score-grid">
+                        <ScoreBar label="Attributes" value={match.breakdown.attributeScore} />
+                        <ScoreBar label="Semantic AI" value={match.breakdown.semanticScore} />
+                        <ScoreBar label="Time" value={match.breakdown.timeScore} />
+                        <ScoreBar label="Location" value={match.breakdown.locationScore} />
+                      </div>
+
+                      <p className="hint">
+                        <strong>Why matched:</strong> {match.breakdown.reasons.join("; ")}
                       </p>
-                      <p className="hint">Why matched: {match.breakdown.reasons.join("; ")}</p>
 
                       {verification && verification.status === "pending" ? (
                         <form
@@ -351,7 +467,7 @@ export function WorkspacePanel({
 
                       {verification && verification.status === "manual_review" ? (
                         <div style={{ marginTop: "0.75rem" }}>
-                          <p className="badge warning">Escalated to Manual Review</p>
+                          <p className="badge badge-warning">Escalated to Manual Review</p>
                           <p className="hint" style={{ margin: "0.35rem 0" }}>
                             {verification.lastRationale}
                           </p>
@@ -384,12 +500,12 @@ export function WorkspacePanel({
 
                       {counterpartyContact ? (
                         <div style={{ marginTop: "0.75rem" }}>
-                          <p className="badge verified">
+                          <p className="badge badge-verified">
                             Verified — Contact Unlocked: {counterpartyContact}
                           </p>
                         </div>
                       ) : (
-                        <p className="hint" style={{ marginTop: "0.4rem" }}>
+                        <p className="hint" style={{ marginTop: "0.45rem" }}>
                           Counterparty contact details stay hidden until verified.
                         </p>
                       )}
@@ -460,18 +576,18 @@ export function WorkspacePanel({
             )}
           </div>
 
-          <div>
-            <h3 style={{ margin: "0 0 0.5rem" }}>Agent Audit Log</h3>
-            <ol style={{ margin: 0, paddingLeft: "1.2rem" }}>
+          <details className="advanced-box">
+            <summary>Agent Audit Log ({workspace.item.auditLog.length} events)</summary>
+            <ol className="clean-bullets" style={{ marginTop: "0.65rem" }}>
               {workspace.item.auditLog.map((entry) => (
-                <li key={entry.id} style={{ marginBottom: "0.35rem" }}>
+                <li key={entry.id}>
                   <strong>{entry.action}</strong> ({entry.actor}):{" "}
                   {entry.fromStatus ? `${entry.fromStatus} -> ` : ""}
                   {entry.toStatus} — {entry.detail}
                 </li>
               ))}
             </ol>
-          </div>
+          </details>
         </div>
       )}
     </section>

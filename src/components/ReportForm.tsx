@@ -17,12 +17,13 @@ const LOCATION_PRESETS = [
 ] as const;
 
 interface ReportFormProps {
+  selectedType: ItemType;
+  onTypeChange: (nextType: ItemType) => void;
   onCreated: (payload: ReportCreatedPayload) => void;
   onAnnounce: (message: string, tone?: "info" | "success" | "error") => void;
 }
 
-export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
-  const [type, setType] = useState<ItemType>("lost");
+export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }: ReportFormProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [occurredAt, setOccurredAt] = useState(() => {
@@ -97,7 +98,7 @@ export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          type,
+          type: selectedType,
           title,
           description,
           occurredAt: isoOccurred,
@@ -123,7 +124,10 @@ export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
       }
 
       onCreated({ item: data.item, accessToken: data.accessToken });
-      onAnnounce(`Report submitted and agent reached status "${data.item.status}".`, "success");
+      onAnnounce(
+        `Report submitted and agent reached status "${data.item.status}". Case workspace opened.`,
+        "success",
+      );
       setTitle("");
       setDescription("");
       setPrivateNote("");
@@ -137,181 +141,193 @@ export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
 
   return (
     <section aria-labelledby="report-heading" className="card">
-      <h2 id="report-heading" style={{ marginTop: 0 }}>
+      <h2 id="report-heading" style={{ marginTop: 0, marginBottom: "0.25rem" }}>
         Report a Lost or Found Item
       </h2>
       <p className="hint" style={{ marginBottom: "1rem" }}>
-        Our AI agent automatically analyses your photo and text, searches matches, and creates
-        private ownership verification questions.
+        Our AI detective analyses your photo and text, checks matches, and starts private
+        verification automatically.
       </p>
 
       <form onSubmit={handleSubmit}>
-        <div className="field">
-          <label htmlFor="report-type">Report Type</label>
-          <select
-            id="report-type"
-            value={type}
-            onChange={(e) => setType(e.target.value as ItemType)}
-          >
-            <option value="lost">Lost Item (I lost this)</option>
-            <option value="found">Found Item (I found this)</option>
-          </select>
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-title">Item Title</label>
-          <input
-            id="report-title"
-            type="text"
-            required
-            minLength={3}
-            maxLength={120}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g., Black Fjallraven Backpack"
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-description">Public Description</label>
-          <textarea
-            id="report-description"
-            required
-            minLength={10}
-            maxLength={1200}
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe colour, brand, visible marks, and where it was seen."
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-private-note">
-            Private Verification Detail (Never shown publicly)
-          </label>
-          <input
-            id="report-private-note"
-            type="text"
-            maxLength={500}
-            value={privateNote}
-            onChange={(e) => setPrivateNote(e.target.value)}
-            aria-describedby="private-note-hint"
-            placeholder="e.g., Receipt or keychain charm inside inner zip pocket"
-          />
-          <p id="private-note-hint" className="hint">
-            Used server-side to verify true ownership before contact details are shared.
-          </p>
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-occurred-at">Date &amp; Time</label>
-          <input
-            id="report-occurred-at"
-            type="datetime-local"
-            required
-            value={occurredAt}
-            onChange={(e) => setOccurredAt(e.target.value)}
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-location">Location Name</label>
-          <div className="row-wrap" style={{ marginBottom: "0.4rem" }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={handleUseMyLocation}
-              disabled={locating}
+        <fieldset className="form-section">
+          <legend>1. What happened</legend>
+          <div className="field">
+            <label htmlFor="report-type">Report Type</label>
+            <select
+              id="report-type"
+              value={selectedType}
+              onChange={(e) => onTypeChange(e.target.value as ItemType)}
             >
-              {locating ? "Locating..." : "Use my location"}
-            </button>
-            {LOCATION_PRESETS.map((preset) => (
+              <option value="lost">Lost Item (I lost this)</option>
+              <option value="found">Found Item (I found this)</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="report-title">Item Title</label>
+            <input
+              id="report-title"
+              type="text"
+              required
+              minLength={3}
+              maxLength={120}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Matte Black Fjallraven Backpack"
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="report-description">Public Description</label>
+            <textarea
+              id="report-description"
+              required
+              minLength={10}
+              maxLength={1200}
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Describe colour, brand, visible marks, and where it was seen."
+            />
+          </div>
+        </fieldset>
+
+        <fieldset className="form-section">
+          <legend>2. Where &amp; when</legend>
+          <div className="field">
+            <label htmlFor="report-occurred-at">Date &amp; Time</label>
+            <input
+              id="report-occurred-at"
+              type="datetime-local"
+              required
+              value={occurredAt}
+              onChange={(e) => setOccurredAt(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="report-location">Location Name</label>
+            <div className="row-wrap" style={{ marginBottom: "0.45rem" }}>
               <button
-                key={preset.label}
                 type="button"
-                className="btn btn-secondary"
-                onClick={() => applyPreset(preset)}
+                className="btn btn-secondary btn-sm"
+                onClick={handleUseMyLocation}
+                disabled={locating}
               >
-                {preset.label}
+                {locating ? "Locating..." : "Use my location"}
               </button>
-            ))}
-          </div>
-          <input
-            id="report-location"
-            type="text"
-            required
-            minLength={2}
-            maxLength={120}
-            value={locationName}
-            onChange={(e) => setLocationName(e.target.value)}
-          />
-        </div>
-
-        <div className="row-wrap">
-          <div className="field" style={{ flex: 1, minWidth: "130px" }}>
-            <label htmlFor="report-lat">Latitude</label>
-            <input
-              id="report-lat"
-              type="number"
-              step="any"
-              required
-              value={lat}
-              onChange={(e) => setLat(e.target.value)}
-            />
-          </div>
-          <div className="field" style={{ flex: 1, minWidth: "130px" }}>
-            <label htmlFor="report-lng">Longitude</label>
-            <input
-              id="report-lng"
-              type="number"
-              step="any"
-              required
-              value={lng}
-              onChange={(e) => setLng(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-contact">Contact Email or Phone (Hidden until verified)</label>
-          <input
-            id="report-contact"
-            type="text"
-            required
-            minLength={5}
-            maxLength={160}
-            value={contactInfo}
-            onChange={(e) => setContactInfo(e.target.value)}
-            placeholder="name@example.edu"
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="report-image">Item Photo (Optional, JPEG/PNG/WebP)</label>
-          <input
-            id="report-image"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={handleImageChange}
-            aria-describedby="image-upload-hint"
-          />
-          <p id="image-upload-hint" className="hint">
-            Automatically compressed in your browser before upload.
-          </p>
-          {imageDataUrl ? (
-            <div style={{ marginTop: "0.5rem" }}>
-              <Image
-                src={imageDataUrl}
-                alt={`Preview of ${title || "uploaded item"}`}
-                width={180}
-                height={135}
-                unoptimized
-                style={{ objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-              />
+              {LOCATION_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => applyPreset(preset)}
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
-          ) : null}
-        </div>
+            <input
+              id="report-location"
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              value={locationName}
+              onChange={(e) => setLocationName(e.target.value)}
+            />
+          </div>
+
+          <details className="advanced-box">
+            <summary>Advanced: Latitude &amp; Longitude coordinates</summary>
+            <div className="row-wrap" style={{ marginTop: "0.65rem" }}>
+              <div className="field" style={{ flex: 1, minWidth: "120px" }}>
+                <label htmlFor="report-lat">Latitude</label>
+                <input
+                  id="report-lat"
+                  type="number"
+                  step="any"
+                  required
+                  value={lat}
+                  onChange={(e) => setLat(e.target.value)}
+                />
+              </div>
+              <div className="field" style={{ flex: 1, minWidth: "120px" }}>
+                <label htmlFor="report-lng">Longitude</label>
+                <input
+                  id="report-lng"
+                  type="number"
+                  step="any"
+                  required
+                  value={lng}
+                  onChange={(e) => setLng(e.target.value)}
+                />
+              </div>
+            </div>
+          </details>
+        </fieldset>
+
+        <fieldset className="form-section">
+          <legend>3. Privacy &amp; photo</legend>
+          <div className="field">
+            <label htmlFor="report-private-note">
+              Private Verification Detail (Never shown publicly)
+            </label>
+            <input
+              id="report-private-note"
+              type="text"
+              maxLength={500}
+              value={privateNote}
+              onChange={(e) => setPrivateNote(e.target.value)}
+              aria-describedby="private-note-hint"
+              placeholder="e.g., Receipt or keychain charm inside inner zip pocket"
+            />
+            <p id="private-note-hint" className="hint">
+              Used server-side to verify true ownership before contact details are shared.
+            </p>
+          </div>
+
+          <div className="field">
+            <label htmlFor="report-contact">Contact Email or Phone (Hidden until verified)</label>
+            <input
+              id="report-contact"
+              type="text"
+              required
+              minLength={5}
+              maxLength={160}
+              value={contactInfo}
+              onChange={(e) => setContactInfo(e.target.value)}
+              placeholder="name@example.in"
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="report-image">Item Photo (Optional, JPEG/PNG/WebP)</label>
+            <input
+              id="report-image"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleImageChange}
+              aria-describedby="image-upload-hint"
+            />
+            <p id="image-upload-hint" className="hint">
+              Automatically compressed in your browser before upload.
+            </p>
+            {imageDataUrl ? (
+              <div style={{ marginTop: "0.5rem" }}>
+                <Image
+                  src={imageDataUrl}
+                  alt={`Preview of ${title || "uploaded item"}`}
+                  width={180}
+                  height={135}
+                  unoptimized
+                  style={{ objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                />
+              </div>
+            ) : null}
+          </div>
+        </fieldset>
 
         <button type="submit" className="btn btn-primary" disabled={submitting}>
           {submitting ? "Running AI Detective..." : "Submit Report"}
