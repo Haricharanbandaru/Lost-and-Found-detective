@@ -84,10 +84,34 @@ const KNOWN_BRANDS = [
   "Texas Instruments",
 ];
 
+const CANONICAL_CATEGORIES = [
+  "bag",
+  "electronics",
+  "wallet",
+  "keys",
+  "bottle",
+  "clothing",
+  "documents",
+  "other",
+] as const;
+
+export function canonicalizeCategory(rawCategory: string): string {
+  const normalized = rawCategory.trim().toLowerCase();
+  if ((CANONICAL_CATEGORIES as readonly string[]).includes(normalized)) {
+    return normalized;
+  }
+  for (const [cat, words] of Object.entries(CATEGORY_KEYWORDS)) {
+    if (words.some((w) => normalized.includes(w))) {
+      return cat;
+    }
+  }
+  return "other";
+}
+
 const ATTRIBUTES_RESPONSE_JSON_SCHEMA = {
   type: "object",
   properties: {
-    category: { type: "string" },
+    category: { type: "string", enum: [...CANONICAL_CATEGORIES] },
     colour: { type: "string" },
     brand: { type: "string" },
     marks: { type: "array", items: { type: "string" } },
@@ -235,7 +259,11 @@ export async function analyzeItemAttributes(
       throw new Error("Empty Gemini output.");
     }
     const parsedJson = JSON.parse(rawText) as unknown;
-    const validated = ExtractedAttributesSchema.parse(parsedJson);
+    const rawValidated = ExtractedAttributesSchema.parse(parsedJson);
+    const validated: ExtractedAttributes = {
+      ...rawValidated,
+      category: canonicalizeCategory(rawValidated.category),
+    };
     await repo.setCachedAttributes(contentHash, validated);
     return { attributes: validated, source: "gemini", cached: false };
   } catch {

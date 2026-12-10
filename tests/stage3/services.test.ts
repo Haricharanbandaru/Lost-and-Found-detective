@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ItemRecord } from "@/domain/schemas";
-import { analyzeItemAttributes, extractAttributesFallback } from "@/services/analysis-service";
+import {
+  analyzeItemAttributes,
+  canonicalizeCategory,
+  extractAttributesFallback,
+} from "@/services/analysis-service";
 import { cosineSimilarity, generateItemEmbedding } from "@/services/embedding-service";
 import type { GeminiClientLike } from "@/services/gemini-client";
 import {
@@ -104,6 +108,8 @@ describe("Stage 3: Gemini services, matching math, verification, and fallbacks",
     expect(first.source).toBe("gemini");
     expect(first.cached).toBe(false);
     expect(first.attributes.brand).toBe("Fjallraven");
+    expect(canonicalizeCategory("Backpack")).toBe("bag");
+    expect(canonicalizeCategory("Wireless Earbuds")).toBe("electronics");
 
     const second = await analyzeItemAttributes(
       {
