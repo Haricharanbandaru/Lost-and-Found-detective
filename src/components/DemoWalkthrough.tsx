@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 interface DemoWalkthroughProps {
   open: boolean;
@@ -113,6 +113,39 @@ function DemoHeader({ onClose }: { onClose: () => void }) {
   );
 }
 
+function resolveTabKeyIndex(currentIdx: number, key: string, total: number): number | null {
+  if (key === "ArrowRight") return (currentIdx + 1) % total;
+  if (key === "ArrowLeft") return (currentIdx - 1 + total) % total;
+  if (key === "Home") return 0;
+  if (key === "End") return total - 1;
+  return null;
+}
+
+function DemoTabPanel({ stepIndex }: { stepIndex: number }) {
+  const current = DEMO_STEPS[stepIndex]!;
+  return (
+    <div
+      id={`demo-tabpanel-${stepIndex}`}
+      className="subcard"
+      role="tabpanel"
+      aria-labelledby={`demo-tab-${stepIndex}`}
+      tabIndex={0}
+      style={{ marginTop: "0.9rem" }}
+    >
+      <div className="row-wrap" style={{ justifyContent: "space-between" }}>
+        <h3 style={{ margin: 0 }}>{current.title}</h3>
+        <span className="badge badge-verified">{current.badge}</span>
+      </div>
+      <p style={{ margin: "0.5rem 0 0.75rem" }}>{current.summary}</p>
+      <ul className="clean-bullets">
+        {current.details.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function DemoTabsAndBody({
   stepIndex,
   onSelectStep,
@@ -120,35 +153,42 @@ function DemoTabsAndBody({
   stepIndex: number;
   onSelectStep: (idx: number) => void;
 }) {
-  const current = DEMO_STEPS[stepIndex]!;
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleTabKeyDown(idx: number, event: React.KeyboardEvent<HTMLButtonElement>) {
+    const nextIdx = resolveTabKeyIndex(idx, event.key, DEMO_STEPS.length);
+    if (nextIdx === null) {
+      return;
+    }
+    event.preventDefault();
+    onSelectStep(nextIdx);
+    tabRefs.current[nextIdx]?.focus();
+  }
+
   return (
     <>
       <div className="stepper" role="tablist" aria-label="Demo workflow steps">
         {DEMO_STEPS.map((item, idx) => (
           <button
             key={item.step}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            id={`demo-tab-${idx}`}
             type="button"
             role="tab"
+            tabIndex={idx === stepIndex ? 0 : -1}
             aria-selected={idx === stepIndex}
+            aria-controls={`demo-tabpanel-${idx}`}
             className={`stepper-btn ${idx === stepIndex ? "active" : ""}`}
             onClick={() => onSelectStep(idx)}
+            onKeyDown={(e) => handleTabKeyDown(idx, e)}
           >
             {item.step}
           </button>
         ))}
       </div>
-      <div className="subcard" role="tabpanel" style={{ marginTop: "0.9rem" }}>
-        <div className="row-wrap" style={{ justifyContent: "space-between" }}>
-          <h3 style={{ margin: 0 }}>{current.title}</h3>
-          <span className="badge badge-verified">{current.badge}</span>
-        </div>
-        <p style={{ margin: "0.5rem 0 0.75rem" }}>{current.summary}</p>
-        <ul className="clean-bullets">
-          {current.details.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </div>
+      <DemoTabPanel stepIndex={stepIndex} />
     </>
   );
 }

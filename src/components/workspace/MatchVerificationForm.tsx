@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import type { ItemType } from "@/domain/schemas";
+import { FieldErrorText } from "../report/FieldErrorText";
 
 interface MatchVerificationFormProps {
   matchId: string;
@@ -19,6 +21,34 @@ interface MatchVerificationFormProps {
   isBusy: boolean;
 }
 
+function VerificationQuestionField(props: {
+  question: { id: string; prompt: string };
+  value: string;
+  hasError: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={`q-${props.question.id}`}>{props.question.prompt}</label>
+      <input
+        id={`q-${props.question.id}`}
+        type="text"
+        required
+        aria-invalid={props.hasError}
+        aria-describedby={props.hasError ? `q-${props.question.id}-error` : undefined}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+      <FieldErrorText
+        id={`q-${props.question.id}-error`}
+        message={
+          props.hasError ? "Please enter an answer for this verification question." : undefined
+        }
+      />
+    </div>
+  );
+}
+
 function PendingQuestionsForm(props: {
   matchId: string;
   attempts: number;
@@ -29,28 +59,44 @@ function PendingQuestionsForm(props: {
   onSubmitAnswers: (matchId: string, questions: Array<{ id: string; prompt: string }>) => void;
   isBusy: boolean;
 }) {
+  const [missingIds, setMissingIds] = useState<Record<string, boolean>>({});
+
+  function handleFormSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const emptyIds: Record<string, boolean> = {};
+    for (const q of props.questions) {
+      if (!(props.answers[q.id] ?? "").trim()) {
+        emptyIds[q.id] = true;
+      }
+    }
+    if (Object.keys(emptyIds).length > 0) {
+      setMissingIds(emptyIds);
+      const firstId = props.questions.find((q) => emptyIds[q.id])?.id;
+      document.getElementById(`q-${firstId}`)?.focus();
+      return;
+    }
+    setMissingIds({});
+    props.onSubmitAnswers(props.matchId, props.questions);
+  }
+
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        props.onSubmitAnswers(props.matchId, props.questions);
-      }}
-      style={{ marginTop: "0.75rem" }}
-    >
+    <form onSubmit={handleFormSubmit} noValidate style={{ marginTop: "0.75rem" }}>
       <p className="hint" style={{ marginBottom: "0.5rem" }}>
         Verification attempts: {props.attempts} / {props.maxAttempts}
       </p>
       {props.questions.map((q) => (
-        <div key={q.id} className="field">
-          <label htmlFor={`q-${q.id}`}>{q.prompt}</label>
-          <input
-            id={`q-${q.id}`}
-            type="text"
-            required
-            value={props.answers[q.id] ?? ""}
-            onChange={(e) => props.onAnswerChange(q.id, e.target.value)}
-          />
-        </div>
+        <VerificationQuestionField
+          key={q.id}
+          question={q}
+          value={props.answers[q.id] ?? ""}
+          hasError={Boolean(missingIds[q.id])}
+          onChange={(val) => {
+            if (missingIds[q.id] && val.trim()) {
+              setMissingIds((prev) => ({ ...prev, [q.id]: false }));
+            }
+            props.onAnswerChange(q.id, val);
+          }}
+        />
       ))}
       <button type="submit" className="btn btn-primary" disabled={props.isBusy}>
         {props.isBusy ? "Grading..." : "Submit Verification Answers"}

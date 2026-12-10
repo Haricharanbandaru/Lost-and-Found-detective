@@ -2,6 +2,8 @@
 
 import type { ItemType } from "@/domain/schemas";
 import { useReportForm, type ReportCreatedPayload } from "@/hooks/useReportForm";
+import type { ReportFieldErrors } from "@/lib/form-validation";
+import { FieldErrorText } from "./report/FieldErrorText";
 import { ReportLocationFields } from "./report/ReportLocationFields";
 import { ReportPrivacyFields } from "./report/ReportPrivacyFields";
 
@@ -21,6 +23,7 @@ function ReportBasicsFieldset(props: {
   onTitleChange: (val: string) => void;
   description: string;
   onDescriptionChange: (val: string) => void;
+  fieldErrors: ReportFieldErrors;
 }) {
   return (
     <fieldset className="form-section">
@@ -44,10 +47,13 @@ function ReportBasicsFieldset(props: {
           required
           minLength={3}
           maxLength={120}
+          aria-invalid={Boolean(props.fieldErrors.title)}
+          aria-describedby={props.fieldErrors.title ? "report-title-error" : undefined}
           value={props.title}
           onChange={(e) => props.onTitleChange(e.target.value)}
           placeholder="e.g., Matte Black Fjallraven Backpack"
         />
+        <FieldErrorText id="report-title-error" message={props.fieldErrors.title} />
       </div>
       <div className="field">
         <label htmlFor="report-description">Public Description</label>
@@ -57,10 +63,13 @@ function ReportBasicsFieldset(props: {
           minLength={10}
           maxLength={1200}
           rows={3}
+          aria-invalid={Boolean(props.fieldErrors.description)}
+          aria-describedby={props.fieldErrors.description ? "report-description-error" : undefined}
           value={props.description}
           onChange={(e) => props.onDescriptionChange(e.target.value)}
           placeholder="Describe colour, brand, visible marks, and where it was seen."
         />
+        <FieldErrorText id="report-description-error" message={props.fieldErrors.description} />
       </div>
     </fieldset>
   );
@@ -78,7 +87,7 @@ export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }
         Our AI detective analyses your photo and text, checks matches, and starts private
         verification automatically.
       </p>
-      <form onSubmit={form.handleSubmit}>
+      <form onSubmit={form.handleSubmit} noValidate>
         <ReportBasicsFieldset
           selectedType={selectedType}
           onTypeChange={onTypeChange}
@@ -86,6 +95,7 @@ export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }
           onTitleChange={form.setTitle}
           description={form.description}
           onDescriptionChange={form.setDescription}
+          fieldErrors={form.fieldErrors}
         />
         <ReportLocationFields
           occurredAt={form.occurredAt}
@@ -99,6 +109,7 @@ export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }
           locating={form.locating}
           onUseMyLocation={form.handleUseMyLocation}
           onApplyPreset={form.applyPreset}
+          fieldErrors={form.fieldErrors}
         />
         <ReportPrivacyFields
           title={form.title}
@@ -108,6 +119,7 @@ export function ReportForm({ selectedType, onTypeChange, onCreated, onAnnounce }
           onContactInfoChange={form.setContactInfo}
           imageDataUrl={form.imageDataUrl}
           onImageChange={form.handleImageChange}
+          contactError={form.fieldErrors.contactInfo}
         />
         <button type="submit" className="btn btn-primary" disabled={form.submitting}>
           {form.submitting ? "Running AI Detective..." : "Submit Report"}

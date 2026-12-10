@@ -122,7 +122,37 @@ test.describe("Lost & Found Detective End-to-End Workflow", () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
     expect(finalAxe.violations).toEqual([]);
+
+    // Mobile / 200% zoom viewport reflow check (zero horizontal overflow & zero axe violations)
+    await page.setViewportSize({ width: 375, height: 812 });
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    expect(hasOverflow).toBe(false);
+    const mobileAxe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(mobileAxe.violations).toEqual([]);
+
+    // Forced-colors mode scan
+    await page.emulateMedia({ forcedColors: "active" });
+    const forcedColorsAxe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(forcedColorsAxe.violations).toEqual([]);
+
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
+
+    // Accessible 404 not-found page check
+    const notFoundRes = await page.goto("/missing-case-page");
+    expect(notFoundRes?.status()).toBe(404);
+    await expect(
+      page.getByRole("heading", { name: /This case file could not be located/i }),
+    ).toBeVisible();
+    const notFoundAxe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(notFoundAxe.violations).toEqual([]);
   });
 });

@@ -154,7 +154,13 @@ export function useDetectiveDashboard(initialItems: PublicItemView[]) {
     async (payload: ReportCreatedPayload) => {
       handleTokenChange(payload.item.id, payload.accessToken);
       await fetchItems();
-      document.getElementById("workspace-heading")?.scrollIntoView({ behavior: "smooth" });
+      setTimeout(() => {
+        const wsHeading = document.getElementById("workspace-heading");
+        if (wsHeading instanceof HTMLElement) {
+          wsHeading.scrollIntoView({ behavior: "smooth" });
+          wsHeading.focus({ preventScroll: true });
+        }
+      }, 0);
     },
     [fetchItems, handleTokenChange],
   );

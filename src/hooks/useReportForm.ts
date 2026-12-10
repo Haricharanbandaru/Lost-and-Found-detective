@@ -2,14 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { MATCHING_CONFIG } from "@/config/matching";
-import { ApiErrorResponseSchema, CreateItemResponseSchema } from "@/domain/api-schemas";
 import type { ItemType } from "@/domain/schemas";
-import { compressImageFile } from "@/lib/image-compress";
+import {
+  focusFirstInvalidReportField,
+  validateReportFields,
+  type ReportFieldErrors,
+  type ReportFieldKey,
+} from "@/lib/form-validation";
+import {
+  processUploadedImageFile,
+  submitAndResetReport,
+  type ReportCreatedPayload,
+} from "@/lib/report-submit";
 
-export interface ReportCreatedPayload {
-  item: { id: string; title: string; status: string };
-  accessToken: string;
-}
+export type { ReportCreatedPayload };
 
 export const LOCATION_PRESETS = [
   { label: "JRD Tata Library (IISc Bengaluru)", lat: 13.0219, lng: 77.5671 },
@@ -36,6 +42,7 @@ function useLocalOccurredAtDefault(setOccurredAt: (val: string) => void) {
 
 function useReportLocationState(
   onAnnounce: (msg: string, tone?: "info" | "success" | "error") => void,
+  clearFieldError: (key: ReportFieldKey) => void,
 ) {
   const [locationName, setLocationName] = useState<string>(MATCHING_CONFIG.defaults.locationName);
   const [lat, setLat] = useState(String(MATCHING_CONFIG.defaults.lat));
@@ -46,6 +53,9 @@ function useReportLocationState(
     setLocationName(preset.label);
     setLat(String(preset.lat));
     setLng(String(preset.lng));
+    clearFieldError("locationName");
+    clearFieldError("lat");
+    clearFieldError("lng");
   }
 
   function handleUseMyLocation() {
@@ -61,6 +71,8 @@ function useReportLocationState(
         if (!locationName.trim()) {
           setLocationName("Current GPS Location");
         }
+        clearFieldError("lat");
+        clearFieldError("lng");
         setLocating(false);
         onAnnounce("Updated coordinates from your browser location.", "success");
       },
@@ -88,62 +100,83 @@ function useReportLocationState(
   };
 }
 
-async function submitReportRequest(payload: Record<string, unknown>) {
-  const response = await fetch("/api/items", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const json: unknown = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const errParsed = ApiErrorResponseSchema.safeParse(json);
-    throw new Error(
-      errParsed.success && errParsed.data.error ? errParsed.data.error : "Failed to submit report.",
-    );
-  }
-  return CreateItemResponseSchema.parse(json);
+function useReportTextState(clearErr: (k: ReportFieldKey) => void) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [occurredAt, setOccurredAt] = useState("2026-12-10T12:00");
+  const [contactInfo, setContactInfo] = useState("");
+  const [privateNote, setPrivateNote] = useState("");
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const bind = (k: ReportFieldKey, setFn: (v: string) => void) => (v: string) => {
+    clearErr(k);
+    setFn(v);
+  };
+  useLocalOccurredAtDefault(setOccurredAt);
+
+  return {
+    title,
+    setTitle: bind("title", setTitle),
+    description,
+    setDescription: bind("description", setDescription),
+    occurredAt,
+    setOccurredAt: bind("occurredAt", setOccurredAt),
+    contactInfo,
+    setContactInfo: bind("contactInfo", setContactInfo),
+    privateNote,
+    setPrivateNote,
+    imageDataUrl,
+    setImageDataUrl,
+    resetText: () => {
+      setTitle("");
+      setDescription("");
+      setPrivateNote("");
+      setImageDataUrl(null);
+    },
+  };
 }
 
-async function processUploadedImage(
-  event: React.ChangeEvent<HTMLInputElement>,
-  setImageDataUrl: (val: string | null) => void,
-  onAnnounce: (message: string, tone?: "info" | "success" | "error") => void,
-) {
-  const file = event.target.files?.[0];
-  if (!file) {
-    setImageDataUrl(null);
-    return;
-  }
-  try {
-    setImageDataUrl(await compressImageFile(file));
-    onAnnounce("Image compressed and attached cleanly.", "info");
-  } catch (error) {
-    setImageDataUrl(null);
-    onAnnounce(error instanceof Error ? error.message : "Could not process image.", "error");
-  }
-}
-
-async function submitAndResetReport(args: {
-  payload: Record<string, unknown>;
+function submitValidatedReport(args: {
+  selectedType: ItemType;
+  text: ReturnType<typeof useReportTextState>;
+  loc: ReturnType<typeof useReportLocationState>;
+  setFieldErrors: (errs: ReportFieldErrors) => void;
   setSubmitting: (val: boolean) => void;
   onCreated: (payload: ReportCreatedPayload) => void;
   onAnnounce: (message: string, tone?: "info" | "success" | "error") => void;
-  resetFormFields: () => void;
 }) {
-  args.setSubmitting(true);
-  try {
-    const data = await submitReportRequest(args.payload);
-    args.onCreated({ item: data.item, accessToken: data.accessToken });
-    args.onAnnounce(
-      `Report submitted and agent reached status "${data.item.status}". Case workspace opened.`,
-      "success",
-    );
-    args.resetFormFields();
-  } catch (error) {
-    args.onAnnounce(error instanceof Error ? error.message : "Submission failed.", "error");
-  } finally {
-    args.setSubmitting(false);
+  const { text, loc } = args;
+  const errs = validateReportFields({
+    title: text.title,
+    description: text.description,
+    occurredAt: text.occurredAt,
+    locationName: loc.locationName,
+    lat: loc.lat,
+    lng: loc.lng,
+    contactInfo: text.contactInfo,
+  });
+  if (Object.keys(errs).length > 0) {
+    args.setFieldErrors(errs);
+    args.onAnnounce("Please correct the highlighted report fields.", "error");
+    void Promise.resolve().then(() => focusFirstInvalidReportField(errs));
+    return;
   }
+  void submitAndResetReport({
+    payload: {
+      type: args.selectedType,
+      title: text.title,
+      description: text.description,
+      occurredAt: new Date(text.occurredAt).toISOString(),
+      location: { name: loc.locationName, lat: Number(loc.lat), lng: Number(loc.lng) },
+      contactInfo: text.contactInfo,
+      privateNote: text.privateNote,
+      ...(text.imageDataUrl ? { imageDataUrl: text.imageDataUrl } : {}),
+    },
+    setSubmitting: args.setSubmitting,
+    setFieldErrors: args.setFieldErrors,
+    onCreated: args.onCreated,
+    onAnnounce: args.onAnnounce,
+    resetFormFields: text.resetText,
+  });
 }
 
 export function useReportForm(params: {
@@ -151,58 +184,44 @@ export function useReportForm(params: {
   onCreated: (payload: ReportCreatedPayload) => void;
   onAnnounce: (message: string, tone?: "info" | "success" | "error") => void;
 }) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [occurredAt, setOccurredAt] = useState("2026-12-10T12:00");
-  const [contactInfo, setContactInfo] = useState("");
-  const [privateNote, setPrivateNote] = useState("");
-  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ReportFieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
-  const loc = useReportLocationState(params.onAnnounce);
+  const clearErr = (k: ReportFieldKey) =>
+    setFieldErrors((p) => (p[k] ? { ...p, [k]: undefined } : p));
 
-  useLocalOccurredAtDefault(setOccurredAt);
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void submitAndResetReport({
-      payload: {
-        type: params.selectedType,
-        title,
-        description,
-        occurredAt: new Date(occurredAt).toISOString(),
-        location: { name: loc.locationName, lat: Number(loc.lat), lng: Number(loc.lng) },
-        contactInfo,
-        privateNote,
-        ...(imageDataUrl ? { imageDataUrl } : {}),
-      },
-      setSubmitting,
-      onCreated: params.onCreated,
-      onAnnounce: params.onAnnounce,
-      resetFormFields: () => {
-        setTitle("");
-        setDescription("");
-        setPrivateNote("");
-        setImageDataUrl(null);
-      },
-    });
-  }
+  const text = useReportTextState(clearErr);
+  const loc = useReportLocationState(params.onAnnounce, clearErr);
 
   return {
-    title,
-    setTitle,
-    description,
-    setDescription,
-    occurredAt,
-    setOccurredAt,
+    ...text,
     ...loc,
-    contactInfo,
-    setContactInfo,
-    privateNote,
-    setPrivateNote,
-    imageDataUrl,
+    setLocationName: (v: string) => {
+      clearErr("locationName");
+      loc.setLocationName(v);
+    },
+    setLat: (v: string) => {
+      clearErr("lat");
+      loc.setLat(v);
+    },
+    setLng: (v: string) => {
+      clearErr("lng");
+      loc.setLng(v);
+    },
+    fieldErrors,
     submitting,
     handleImageChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-      processUploadedImage(e, setImageDataUrl, params.onAnnounce),
-    handleSubmit,
+      processUploadedImageFile(e, text.setImageDataUrl, params.onAnnounce),
+    handleSubmit: (event: React.FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      submitValidatedReport({
+        selectedType: params.selectedType,
+        text,
+        loc,
+        setFieldErrors,
+        setSubmitting,
+        onCreated: params.onCreated,
+        onAnnounce: params.onAnnounce,
+      });
+    },
   };
 }

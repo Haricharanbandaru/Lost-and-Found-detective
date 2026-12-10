@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { FieldErrorText } from "./FieldErrorText";
 
 interface ReportPrivacyFieldsProps {
   title: string;
@@ -10,6 +11,7 @@ interface ReportPrivacyFieldsProps {
   onContactInfoChange: (val: string) => void;
   imageDataUrl: string | null;
   onImageChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  contactError?: string;
 }
 
 function ImageUploadField({
@@ -79,10 +81,13 @@ export function ReportPrivacyFields(props: ReportPrivacyFieldsProps) {
           required
           minLength={5}
           maxLength={160}
+          aria-invalid={Boolean(props.contactError)}
+          aria-describedby={props.contactError ? "report-contact-error" : undefined}
           value={props.contactInfo}
           onChange={(e) => props.onContactInfoChange(e.target.value)}
           placeholder="name@example.in"
         />
+        <FieldErrorText id="report-contact-error" message={props.contactError} />
       </div>
       <ImageUploadField
         title={props.title}

@@ -186,7 +186,7 @@ export function WorkspacePanel(props: WorkspacePanelProps) {
         className="row-wrap"
         style={{ justifyContent: "space-between", marginBottom: "0.25rem" }}
       >
-        <h2 id="workspace-heading" style={{ margin: 0 }}>
+        <h2 id="workspace-heading" tabIndex={-1} style={{ margin: 0 }}>
           Case Workspace
         </h2>
         {props.workspace && props.activeItemId && props.accessToken ? (

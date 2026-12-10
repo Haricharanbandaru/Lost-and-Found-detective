@@ -868,3 +868,76 @@ summary:focus-visible {
     transform: none;
   }
 }
+
+.field-error {
+  margin: 0.3rem 0 0;
+  color: #991b1b;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: #dc2626;
+}
+
+[tabindex="-1"]:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+@media (forced-colors: active) {
+  .hero,
+  .hero h1,
+  .hero-eyebrow,
+  .hero-subtitle,
+  .brand-mark,
+  .brand-badge,
+  .timeline-node,
+  .timeline-step-label {
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .card,
+  .subcard,
+  .case-card,
+  .timeline-step,
+  .hero,
+  .case-solved-card,
+  .btn,
+  .badge,
+  .stepper-btn,
+  .pickup-code-pill,
+  .case-stamp,
+  .score-bar-track,
+  .timeline-node,
+  .brand-badge {
+    border: 1px solid ButtonText;
+  }
+
+  .stepper-btn.active,
+  .btn-primary,
+  .pickup-code-pill {
+    background: Highlight;
+    color: HighlightText;
+    border-color: HighlightText;
+  }
+
+  .score-bar-fill {
+    background: Highlight;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex="-1"]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

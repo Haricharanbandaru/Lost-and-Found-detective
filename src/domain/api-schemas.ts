@@ -9,6 +9,14 @@ import {
 
 export const ApiErrorResponseSchema = z.object({
   error: z.string().optional(),
+  issues: z
+    .array(
+      z.object({
+        path: z.string().optional(),
+        message: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const ItemsListResponseSchema = z.object({
