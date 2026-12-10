@@ -1,0 +1,23 @@
+# Exclude all environment and secret files
+.env
+.env.*
+*.pem
+serviceAccountKey.json
+
+# Exclude dependencies, build artifacts, and caches
+node_modules/
+.next/
+out/
+coverage/
+.vitest/
+tsconfig.tsbuildinfo
+*.log
+npm-debug.log*
+
+# Exclude git, docs, tests, and OS metadata
+.git/
+.github/
+docs/
+tests/
+.DS_Store
+Thumbs.db
