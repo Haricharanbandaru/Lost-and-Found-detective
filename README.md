@@ -1,0 +1,190 @@
+# Lost & Found Detective
+
+An AI-powered Lost & Found platform built with Next.js (App Router), TypeScript (`strict`), Google Gemini (`@google/genai`), and Cloud Firestore (`firebase-admin`). It matches lost and found reports using multimodal photo/text analysis, semantic embeddings, timestamps, and geographic coordinates, then verifies ownership privately and coordinates recovery through an explicit, audited agentic state machine.
+
+---
+
+## Problem & Solution
+
+- **Problem**: Traditional campus and community lost-and-found boards rely on manual keyword browsing, expose sensitive contact details or item specifics prematurely, and lack automated verification or handover tracking.
+- **Solution**: **Lost & Found Detective** runs an autonomous server-side agent workflow on every new report:
+  1. Extracts structured attributes (`category`, `colour`, `brand`, `marks`, and hidden `privateDetails`) from images and text using Gemini multimodal structured output.
+  2. Pre-filters opposite-type reports by distance, time window, and category, then ranks matches using Gemini embeddings (`gemini-embedding-2`) plus plain, deterministic time and Haversine distance functions.
+  3. Generates private ownership verification questions without ever sending expected answers or private notes to claimants, grades answers server-side with attempt limits and manual-review escalation, unlocks contact details only after verification, and issues a one-time pickup code at a designated handover point.
+  4. Falls back cleanly to deterministic rule-based extraction, token-overlap similarity, question templates, and state-machine action selection if Gemini is unavailable or unconfigured.
+
+---
+
+## Requirement-to-File Mapping
+
+| Requirement                                                       | Implementation File(s)                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Report lost or found item (image, description, time, location)    | [src/components/ReportForm.tsx](src/components/ReportForm.tsx), [src/app/api/items/route.ts](src/app/api/items/route.ts), [src/domain/schemas.ts](src/domain/schemas.ts)                                                                                                                                   |
+| Multimodal attribute extraction (category, colour, brand, marks)  | [src/services/analysis-service.ts](src/services/analysis-service.ts)                                                                                                                                                                                                                                       |
+| Semantic embeddings (`gemini-embedding-2`)                        | [src/services/embedding-service.ts](src/services/embedding-service.ts)                                                                                                                                                                                                                                     |
+| Centralized matching weights config                               | [src/config/matching.ts](src/config/matching.ts)                                                                                                                                                                                                                                                           |
+| Plain testable time/distance & match scoring + reasons            | [src/services/matching-service.ts](src/services/matching-service.ts)                                                                                                                                                                                                                                       |
+| Agent workflow state machine & audit log                          | [src/agent/state-machine.ts](src/agent/state-machine.ts), [src/agent/tools.ts](src/agent/tools.ts), [src/agent/detective-agent.ts](src/agent/detective-agent.ts)                                                                                                                                           |
+| Private ownership verification, attempt limit & manual review     | [src/services/verification-service.ts](src/services/verification-service.ts), [src/app/api/matches/[id]/verify/route.ts](src/app/api/matches/[id]/verify/route.ts), [src/app/api/matches/[id]/review/route.ts](src/app/api/matches/[id]/review/route.ts)                                                   |
+| In-app notifications & recovery handover (one-time pickup code)   | [src/agent/detective-agent.ts](src/agent/detective-agent.ts), [src/app/api/matches/[id]/recover/route.ts](src/app/api/matches/[id]/recover/route.ts), [src/app/api/notifications/[id]/read/route.ts](src/app/api/notifications/[id]/read/route.ts)                                                         |
+| Signed per-report authorization tokens & contact-hiding           | [src/lib/auth-token.ts](src/lib/auth-token.ts), [src/domain/schemas.ts](src/domain/schemas.ts), [src/app/api/items/[id]/workspace/route.ts](src/app/api/items/[id]/workspace/route.ts), [src/app/api/matches/[id]/route.ts](src/app/api/matches/[id]/route.ts)                                             |
+| Rule-based fallback when Gemini fails                             | [src/services/analysis-service.ts](src/services/analysis-service.ts), [src/services/embedding-service.ts](src/services/embedding-service.ts), [src/services/verification-service.ts](src/services/verification-service.ts), [src/agent/detective-agent.ts](src/agent/detective-agent.ts)                   |
+| Repository abstraction (In-Memory + Seed & Firestore)             | [src/storage/repository.ts](src/storage/repository.ts), [src/storage/memory-repository.ts](src/storage/memory-repository.ts), [src/storage/seed.ts](src/storage/seed.ts), [src/storage/firestore-repository.ts](src/storage/firestore-repository.ts), [src/storage/index.ts](src/storage/index.ts)         |
+| Default-deny Firestore Security Rules                             | [firestore.rules](firestore.rules), [firebase.json](firebase.json)                                                                                                                                                                                                                                         |
+| Security (headers, rate limiting, sanitization, image validation) | [next.config.ts](next.config.ts), [src/lib/rate-limit.ts](src/lib/rate-limit.ts), [src/lib/sanitize.ts](src/lib/sanitize.ts), [src/lib/api-helpers.ts](src/lib/api-helpers.ts)                                                                                                                             |
+| Efficiency (browser image compression, pre-filter, AI caching)    | [src/lib/image-compress.ts](src/lib/image-compress.ts), [src/services/matching-service.ts](src/services/matching-service.ts), [src/storage/memory-repository.ts](src/storage/memory-repository.ts), [src/storage/firestore-repository.ts](src/storage/firestore-repository.ts)                             |
+| Accessible UI                                                     | [src/app/layout.tsx](src/app/layout.tsx), [src/app/globals.css](src/app/globals.css), [src/components/DetectiveDashboard.tsx](src/components/DetectiveDashboard.tsx), [src/components/WorkspacePanel.tsx](src/components/WorkspacePanel.tsx), [src/components/ItemsFeed.tsx](src/components/ItemsFeed.tsx) |
+
+---
+
+## Architecture Diagram
+
+```mermaid
+flowchart LR
+  UI["Accessible Next.js UI<br/>ReportForm / WorkspacePanel / ItemsFeed"] --> API["App Router API Routes<br/>Zod + Rate Limit + HMAC Token Auth"]
+  API --> Agent["Detective Agent<br/>Gemini Function Calling + State Machine"]
+  Agent --> Analysis["Analysis Service<br/>Multimodal + Structured JSON + Fallback"]
+  Agent --> Match["Matching Service<br/>Pre-filter + Embeddings + Time/Distance"]
+  Agent --> Verify["Verification Service<br/>Private Q&A + Server Grading"]
+  Analysis --> Gemini["Google Gemini API<br/>gemini-3.8-flash"]
+  Match --> Embed["Google Gemini Embeddings<br/>gemini-embedding-2"]
+  Agent --> Gemini
+  Verify --> Gemini
+  API --> Repo["LostFoundRepository Interface"]
+  Agent --> Repo
+  Repo --> Memory["MemoryRepository + Seed Data"]
+  Repo --> Firestore["FirestoreRepository (firebase-admin)"]
+  FirestoreRules["firestore.rules<br/>Deny all direct client access"] -.-> Firestore
+```
+
+---
+
+## Agent Workflow & State Machine
+
+The state machine in [src/agent/state-machine.ts](src/agent/state-machine.ts) enforces every transition explicitly and appends an immutable `AuditLogEntry` to the item record on every step. When a new report arrives (`POST /api/items`), `runDetectiveWorkflowForNewReport` in [src/agent/detective-agent.ts](src/agent/detective-agent.ts) loops through allowed tools (`analyze_item`, `find_matches`, `prepare_verification`, `finish_without_match`), letting Gemini choose the next function call via `@google/genai` while the state machine validates every transition.
+
+```mermaid
+stateDiagram-v2
+  [*] --> reported
+  reported --> analysed: analyze_item
+  analysed --> matched: find_matches (score >= 0.45)
+  analysed --> closed: manual close
+  matched --> verifying: prepare_verification
+  verifying --> verified: score >= 0.70
+  verifying --> manual_review: unclear / borderline
+  verifying --> rejected: attempts exhausted (< 0.40)
+  manual_review --> verified: reviewer approves
+  manual_review --> rejected: reviewer rejects
+  verified --> notified: notify both parties
+  rejected --> notified: notify claimant
+  notified --> recovery_arranged: arrange handover + pickup code
+  recovery_arranged --> closed: confirm one-time pickup code
+```
+
+---
+
+## Matching Formula
+
+All weights and thresholds live in [src/config/matching.ts](src/config/matching.ts) and are evaluated by pure functions in [src/services/matching-service.ts](src/services/matching-service.ts):
+
+$$\text{Score} = 0.30 \cdot S_{\text{attr}} + 0.30 \cdot S_{\text{semantic}} + 0.20 \cdot S_{\text{time}} + 0.20 \cdot S_{\text{location}}$$
+
+1. **Attribute Score ($S\_{\text{attr}}$, weight `0.30`)**: Category (`0.45`), colour (`0.25`), brand (`0.20`), and distinguishing marks overlap (`0.10`).
+2. **Semantic Score ($S\_{\text{semantic}}$, weight `0.30`)**: Cosine similarity of `gemini-embedding-2` multimodal vectors (768 dimensions), with Jaccard token-overlap fallback when embeddings are unavailable.
+3. **Time Score ($S\_{\text{time}}$, weight `0.20`)**: Exponential decay $\exp(-\Delta t_{\text{hours}} / 72)$ up to `maxTimeDiffHours = 720` (30 days).
+4. **Location Score ($S\_{\text{location}}$, weight `0.20`)**: Haversine great-circle distance linear decay $\max(0, 1 - d_{\text{km}} / 50)$ up to `maxDistanceKm = 50`.
+
+Candidate pairs are pre-filtered by opposite type, distance (`<= 50 km`), time (`<= 30 days`), and compatible category (capped at `8` candidates) **before** computing AI embeddings, and matches require `totalScore >= 0.45`.
+
+---
+
+## Google Services Used
+
+| Google Service                                                           | Real Role in App                                                                                                                                                                                                       | File(s)                                                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gemini Multimodal** (`gemini-3.8-flash` via `@google/genai`)           | Analyses uploaded item photos alongside text descriptions to identify visual category, colour, brand, and distinguishing marks.                                                                                        | [src/services/gemini-client.ts](src/services/gemini-client.ts), [src/services/analysis-service.ts](src/services/analysis-service.ts)                                                         |
+| **Gemini Structured Output** (`interactions.create` + `response_format`) | Enforces JSON Schema output (further validated with Zod) for extracted item attributes, generated verification questions, and verification answer grading.                                                             | [src/services/analysis-service.ts](src/services/analysis-service.ts), [src/services/verification-service.ts](src/services/verification-service.ts)                                           |
+| **Gemini Embeddings** (`gemini-embedding-2` via `models.embedContent`)   | Generates 768-D multimodal/text vectors for lost and found items to compute cosine semantic similarity.                                                                                                                | [src/services/embedding-service.ts](src/services/embedding-service.ts)                                                                                                                       |
+| **Gemini Function Calling** (`interactions.create` + `tools`)            | Allows the detective agent to pick its next action (`analyze_item`, `find_matches`, `prepare_verification`, `finish_without_match`) from state-allowed tool declarations while the state machine enforces transitions. | [src/agent/tools.ts](src/agent/tools.ts), [src/agent/detective-agent.ts](src/agent/detective-agent.ts)                                                                                       |
+| **Firebase Cloud Firestore** (`firebase-admin`)                          | Optional persistent database backend behind `LostFoundRepository` (`STORAGE_BACKEND=firestore`), paired with default-deny client rules.                                                                                | [src/storage/firestore-repository.ts](src/storage/firestore-repository.ts), [src/storage/index.ts](src/storage/index.ts), [firestore.rules](firestore.rules), [firebase.json](firebase.json) |
+
+---
+
+## Security & Efficiency Controls
+
+### Security
+
+- **Server-only secrets**: `GEMINI_API_KEY`, `AUTH_SECRET`, and Firebase Admin credentials are validated in [src/lib/env.ts](src/lib/env.ts) with a `typeof window !== "undefined"` guard and no `NEXT_PUBLIC_` exposure. `.env` is excluded in [.gitignore](.gitignore).
+- **Per-report signed authorization tokens**: [src/lib/auth-token.ts](src/lib/auth-token.ts) issues HMAC-SHA256 tokens scoped to `{ itemId, role, exp }` and verifies them with `crypto.timingSafeEqual`. Protected endpoints return `401` when missing/invalid and `403` when used on another item's record.
+- **Privacy & contact hiding**: `toPublicItem` and `toPublicVerificationQuestions` strip `contactInfo`, `privateNote`, `privateDetails`, `expectedAnswerHint`, and `embedding`. Counterparty `contactInfo` and `recovery` details stay `null` until verification status is `"verified"`.
+- **Input, image & AI output validation**: All requests and AI JSON responses are parsed with Zod ([src/domain/schemas.ts](src/domain/schemas.ts)). Images are restricted to JPEG/PNG/WebP `<= 1.5 MB` with magic-byte verification ([src/lib/sanitize.ts](src/lib/sanitize.ts)).
+- **Prompt-injection protection**: `sanitizeUntrustedText` and `wrapUntrustedXml` neutralize instruction-override patterns and wrap user text in XML data delimiters.
+- **Rate limiting & HTTP headers**: Sliding-window rate limiting ([src/lib/rate-limit.ts](src/lib/rate-limit.ts)) protects item creation, verification, review, and recovery routes; [next.config.ts](next.config.ts) sets `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
+
+### Efficiency
+
+- **Client-side image compression**: [src/lib/image-compress.ts](src/lib/image-compress.ts) resizes photos to max `1024px` and re-encodes them before upload.
+- **Candidate pre-filtering**: [src/services/matching-service.ts](src/services/matching-service.ts) filters by opposite type, distance, time, and category before calling Gemini embeddings.
+- **AI result caching**: Content-SHA256 caching in `LostFoundRepository` avoids duplicate Gemini attribute analysis and embedding requests for identical payloads.
+
+---
+
+## Testing
+
+All tests run with mocked Gemini clients and in-memory/mocked repositories via Vitest (`npm test`):
+
+- [tests/stage1/env.test.ts](tests/stage1/env.test.ts) — Environment parsing and configuration detection
+- [tests/stage1/auth-token.test.ts](tests/stage1/auth-token.test.ts) — HMAC-SHA256 token signing, tampering, expiry, and `401`/`403` checks
+- [tests/stage1/health.test.ts](tests/stage1/health.test.ts) — `/api/health` response and secret non-exposure
+- [tests/stage2/schemas-and-storage.test.ts](tests/stage2/schemas-and-storage.test.ts) — Matching weight sum, prompt-injection sanitization, image magic-byte checks, public projections, `MemoryRepository`
+- [tests/stage3/services.test.ts](tests/stage3/services.test.ts) — Mocked Gemini attribute extraction + cache, `gemini-embedding-2` + cosine similarity, Haversine/time math, pre-filtering, verification grading + fallback
+- [tests/stage4/agent-workflow.test.ts](tests/stage4/agent-workflow.test.ts) — State machine transition guards, Gemini function-calling workflow, fallback workflow, manual-review escalation, pickup code closure
+- [tests/stage5/api-routes.test.ts](tests/stage5/api-routes.test.ts) — Route validation, rate limiting (`429`), unauthorized access (`401`/`403`), and full verified handover flow
+- [tests/stage6/ui-and-compression.test.ts](tests/stage6/ui-and-compression.test.ts) — Image MIME/size validation and SSR accessibility/privacy assertions
+- [tests/stage7/firestore-repo.test.ts](tests/stage7/firestore-repo.test.ts) — `FirestoreRepository` persistence contract with mocked Firestore
+
+Run all checks locally:
+
+```bash
+npm run lint
+npm run format:check
+npm run typecheck
+npm test
+npm run build
+```
+
+---
+
+## Accessibility
+
+- Skip-to-content link and semantic landmarks (`<header>`, `<nav>`, `<main>`, `<section>`, `<footer>`) in [src/app/layout.tsx](src/app/layout.tsx) and [src/components/DetectiveDashboard.tsx](src/components/DetectiveDashboard.tsx).
+- Explicit `<label htmlFor="...">` associations and `aria-describedby` hints on all form inputs in [src/components/ReportForm.tsx](src/components/ReportForm.tsx) and [src/components/WorkspacePanel.tsx](src/components/WorkspacePanel.tsx).
+- `aria-live="polite"` status banner for workflow updates and validation feedback.
+- High-contrast color tokens and visible `focus-visible` outlines in [src/app/globals.css](src/app/globals.css), plus descriptive `alt` text on all images.
+
+---
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Copy `.env.example` to `.env.local` and configure as needed:
+   - **Zero-config demo mode**: Leave `GEMINI_API_KEY` empty and `STORAGE_BACKEND=memory` to run with seeded data and deterministic rule-based fallbacks.
+   - **With Gemini AI**: Set `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.8-flash`, and `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`.
+   - **With Cloud Firestore**: Set `STORAGE_BACKEND=firestore`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`, and deploy [firestore.rules](firestore.rules).
+   - **Production auth**: Set `AUTH_SECRET` to a random 32+ character string.
+3. Start the dev server:
+   ```bash
+   npm run dev
+   ```
+
+---
+
+## Assumptions & Limitations
+
+- **Single-node rate limiter & ephemeral dev secret**: [src/lib/rate-limit.ts](src/lib/rate-limit.ts) stores sliding-window counters in process memory, and [src/lib/auth-token.ts](src/lib/auth-token.ts) falls back to a process-scoped random secret when `AUTH_SECRET` is unset (suitable for local development; set `AUTH_SECRET` in production).
+- **In-memory default backend**: When `STORAGE_BACKEND=memory` (the default), reports created at runtime live in memory until server restart; switch to `STORAGE_BACKEND=firestore` for persistence.
+- **Image data URLs**: Uploaded images are compressed client-side and stored as validated base64 data URLs (`<= 1.5 MB`) rather than external object storage buckets.
+- **Webpack production build**: [package.json](package.json) runs `next build --webpack` so production builds succeed cleanly in restricted Windows environments where NTFS junction creation is disallowed.

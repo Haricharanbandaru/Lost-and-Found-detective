@@ -1,0 +1,70 @@
+rules_version = '2';
+
+// =============================================================================
+// Lost & Found Detective — Cloud Firestore Security Rules
+// =============================================================================
+//
+// Architecture & Security Model:
+//   This application is a Next.js App Router backend that performs ALL Cloud
+//   Firestore reads and writes exclusively on the server using the Firebase
+//   Admin SDK (`firebase-admin` authenticated via service account credentials).
+//
+//   Because the Firebase Admin SDK bypasses Security Rules using server-side
+//   IAM credentials, browser and mobile Firestore client SDKs have ZERO
+//   legitimate direct access to this database.
+//
+// Why All Direct Client Access Is Explicitly Denied:
+//   1. Private Verification Secrets: Verification sessions store secret
+//      `expectedAnswerHint` values used to evaluate claimant ownership proofs;
+//      clients must only receive sanitized prompts via server API routes.
+//   2. Contact-Detail & PII Protection: Item records store sensitive
+//      `contactInfo`, `privateNote`, and `attributes.privateDetails`, and
+//      recoveries store secret `pickupCode` values. Server routes enforce
+//      sanitization (`toPublicItem`) and only reveal sensitive details after
+//      verification and authorization.
+//   3. Signed-Token Authorization: Item-level and role-level authorization
+//      (`reporter` vs. `claimant`) is enforced server-side via HMAC-SHA256
+//      signed access tokens (`src/lib/auth-token.ts`), not Firebase Auth
+//      client tokens.
+//   4. Schema & Workflow Integrity: All Zod validation, state-machine
+//      transitions, audit logging, and Gemini AI analysis happen server-side.
+//
+// =============================================================================
+// Assumed Server-Side Data Model (Admin SDK Only — Blocked from Client SDKs)
+// =============================================================================
+//
+// Collection: items
+//   - id, type ('lost' | 'found'), title, description, occurredAt, location,
+//     contactInfo (PII), privateNote (PII), imageDataUrl, attributes
+//     (includes privateDetails), embedding, analysisSource, status, auditLog,
+//     createdAt, updatedAt
+//
+// Collection: matches
+//   - id, lostItemId, foundItemId, score, breakdown, status, createdAt,
+//     updatedAt
+//
+// Collection: verification_sessions (or equivalent verification collection)
+//   - id, matchId, targetItemId, questions (contains secret expectedAnswerHint),
+//     attempts, maxAttempts, status, lastScore, lastRationale, createdAt,
+//     updatedAt
+//
+// Collection: notifications
+//   - id, recipientItemId, matchId, title, message, read, createdAt
+//
+// Collection: recoveries
+//   - id, matchId, handoverPoint, pickupCode (secret), status, arrangedAt,
+//     closedAt
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny all client reads (get, list) and writes (create, update,
+    // delete) across every root collection and nested subcollection.
+    // All legitimate database operations occur strictly server-side via
+    // `firebase-admin`.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

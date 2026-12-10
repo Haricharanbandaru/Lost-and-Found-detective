@@ -1,0 +1,286 @@
+"use client";
+
+import Image from "next/image";
+import { useState } from "react";
+import type { ItemType } from "@/domain/schemas";
+import { compressImageFile } from "@/lib/image-compress";
+
+export interface ReportCreatedPayload {
+  item: { id: string; title: string; status: string };
+  accessToken: string;
+}
+
+const LOCATION_PRESETS = [
+  { label: "Main Library", lat: 37.4275, lng: -122.1697 },
+  { label: "Student Union Cafe", lat: 37.4248, lng: -122.1704 },
+  { label: "Engineering Quad", lat: 37.4282, lng: -122.1731 },
+] as const;
+
+interface ReportFormProps {
+  onCreated: (payload: ReportCreatedPayload) => void;
+  onAnnounce: (message: string, tone?: "info" | "success" | "error") => void;
+}
+
+export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
+  const [type, setType] = useState<ItemType>("lost");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [occurredAt, setOccurredAt] = useState(() => {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 16);
+  });
+  const [locationName, setLocationName] = useState("Main Library");
+  const [lat, setLat] = useState("37.4275");
+  const [lng, setLng] = useState("-122.1697");
+  const [contactInfo, setContactInfo] = useState("");
+  const [privateNote, setPrivateNote] = useState("");
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleImageChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      setImageDataUrl(null);
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file);
+      setImageDataUrl(compressed);
+      onAnnounce("Image compressed and attached cleanly.", "info");
+    } catch (error) {
+      setImageDataUrl(null);
+      onAnnounce(error instanceof Error ? error.message : "Could not process image.", "error");
+    }
+  }
+
+  function applyPreset(preset: (typeof LOCATION_PRESETS)[number]) {
+    setLocationName(preset.label);
+    setLat(String(preset.lat));
+    setLng(String(preset.lng));
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    try {
+      const isoOccurred = new Date(occurredAt).toISOString();
+      const response = await fetch("/api/items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          type,
+          title,
+          description,
+          occurredAt: isoOccurred,
+          location: {
+            name: locationName,
+            lat: Number(lat),
+            lng: Number(lng),
+          },
+          contactInfo,
+          privateNote,
+          ...(imageDataUrl ? { imageDataUrl } : {}),
+        }),
+      });
+
+      const data = (await response.json()) as {
+        error?: string;
+        item?: { id: string; title: string; status: string };
+        accessToken?: string;
+      };
+
+      if (!response.ok || !data.item || !data.accessToken) {
+        throw new Error(data.error ?? "Failed to submit report.");
+      }
+
+      onCreated({ item: data.item, accessToken: data.accessToken });
+      onAnnounce(`Report submitted and agent reached status "${data.item.status}".`, "success");
+      setTitle("");
+      setDescription("");
+      setPrivateNote("");
+      setImageDataUrl(null);
+    } catch (error) {
+      onAnnounce(error instanceof Error ? error.message : "Submission failed.", "error");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="report-heading" className="card">
+      <h2 id="report-heading" style={{ marginTop: 0 }}>
+        Report a Lost or Found Item
+      </h2>
+      <p className="hint" style={{ marginBottom: "1rem" }}>
+        Our AI agent automatically analyses your photo and text, searches matches, and creates
+        private ownership verification questions.
+      </p>
+
+      <form onSubmit={handleSubmit}>
+        <div className="field">
+          <label htmlFor="report-type">Report Type</label>
+          <select
+            id="report-type"
+            value={type}
+            onChange={(e) => setType(e.target.value as ItemType)}
+          >
+            <option value="lost">Lost Item (I lost this)</option>
+            <option value="found">Found Item (I found this)</option>
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-title">Item Title</label>
+          <input
+            id="report-title"
+            type="text"
+            required
+            minLength={3}
+            maxLength={120}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g., Black Fjallraven Backpack"
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-description">Public Description</label>
+          <textarea
+            id="report-description"
+            required
+            minLength={10}
+            maxLength={1200}
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Describe colour, brand, visible marks, and where it was seen."
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-private-note">
+            Private Verification Detail (Never shown publicly)
+          </label>
+          <input
+            id="report-private-note"
+            type="text"
+            maxLength={500}
+            value={privateNote}
+            onChange={(e) => setPrivateNote(e.target.value)}
+            aria-describedby="private-note-hint"
+            placeholder="e.g., Receipt or keychain charm inside inner zip pocket"
+          />
+          <p id="private-note-hint" className="hint">
+            Used server-side to verify true ownership before contact details are shared.
+          </p>
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-occurred-at">Date &amp; Time</label>
+          <input
+            id="report-occurred-at"
+            type="datetime-local"
+            required
+            value={occurredAt}
+            onChange={(e) => setOccurredAt(e.target.value)}
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-location">Location Name</label>
+          <div className="row-wrap" style={{ marginBottom: "0.4rem" }}>
+            {LOCATION_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => applyPreset(preset)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <input
+            id="report-location"
+            type="text"
+            required
+            minLength={2}
+            maxLength={120}
+            value={locationName}
+            onChange={(e) => setLocationName(e.target.value)}
+          />
+        </div>
+
+        <div className="row-wrap">
+          <div className="field" style={{ flex: 1, minWidth: "130px" }}>
+            <label htmlFor="report-lat">Latitude</label>
+            <input
+              id="report-lat"
+              type="number"
+              step="any"
+              required
+              value={lat}
+              onChange={(e) => setLat(e.target.value)}
+            />
+          </div>
+          <div className="field" style={{ flex: 1, minWidth: "130px" }}>
+            <label htmlFor="report-lng">Longitude</label>
+            <input
+              id="report-lng"
+              type="number"
+              step="any"
+              required
+              value={lng}
+              onChange={(e) => setLng(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-contact">Contact Email or Phone (Hidden until verified)</label>
+          <input
+            id="report-contact"
+            type="text"
+            required
+            minLength={5}
+            maxLength={160}
+            value={contactInfo}
+            onChange={(e) => setContactInfo(e.target.value)}
+            placeholder="name@example.edu"
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="report-image">Item Photo (Optional, JPEG/PNG/WebP)</label>
+          <input
+            id="report-image"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleImageChange}
+            aria-describedby="image-upload-hint"
+          />
+          <p id="image-upload-hint" className="hint">
+            Automatically compressed in your browser before upload.
+          </p>
+          {imageDataUrl ? (
+            <div style={{ marginTop: "0.5rem" }}>
+              <Image
+                src={imageDataUrl}
+                alt={`Preview of ${title || "uploaded item"}`}
+                width={180}
+                height={135}
+                unoptimized
+                style={{ objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
+          {submitting ? "Running AI Detective..." : "Submit Report"}
+        </button>
+      </form>
+    </section>
+  );
+}
