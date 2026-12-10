@@ -23,10 +23,10 @@ function makeItem(overrides: Partial<ItemRecord> = {}): ItemRecord {
     id: "item-1",
     type: "lost",
     title: "Black Fjallraven Backpack",
-    description: "Lost matte black Fjallraven backpack near Main Library with a yellow pin.",
+    description: "Lost matte black Fjallraven backpack near JRD Tata Library with a yellow pin.",
     occurredAt: "2026-12-09T14:00:00.000Z",
-    location: { name: "Main Library", lat: 37.4275, lng: -122.1697 },
-    contactInfo: "owner@campus.example.edu",
+    location: { name: "JRD Tata Library, Bengaluru", lat: 13.0219, lng: 77.5671 },
+    contactInfo: "owner@iisc-campus.example.in",
     privateNote: "Silver TI-84 calculator inside",
     imageDataUrl: null,
     attributes: {
@@ -170,16 +170,16 @@ describe("Stage 3: Gemini services, matching math, verification, and fallbacks",
   });
 
   it("computes deterministic Haversine distance, time proximity, and attribute scores", () => {
-    const lib = { name: "Main Library", lat: 37.4275, lng: -122.1697 };
-    const union = { name: "Student Union", lat: 37.4248, lng: -122.1704 };
-    const far = { name: "Downtown SF", lat: 37.7749, lng: -122.4194 };
+    const lib = { name: "JRD Tata Library", lat: 13.0219, lng: 77.5671 };
+    const cafe = { name: "Prakruthi Cafeteria", lat: 13.0176, lng: 77.5655 };
+    const far = { name: "Hosur Outskirts", lat: 12.7409, lng: 77.8253 };
 
-    const nearKm = haversineDistanceKm(lib, union);
+    const nearKm = haversineDistanceKm(lib, cafe);
     const farKm = haversineDistanceKm(lib, far);
     expect(nearKm).toBeLessThan(1);
     expect(farKm).toBeGreaterThan(35);
 
-    const locNear = computeLocationScore(lib, union);
+    const locNear = computeLocationScore(lib, cafe);
     const locFar = computeLocationScore(lib, far);
     expect(locNear.score).toBeGreaterThan(0.95);
     expect(locFar.score).toBeLessThan(0.3);
@@ -204,7 +204,7 @@ describe("Stage 3: Gemini services, matching math, verification, and fallbacks",
     const tooFarFound = makeItem({
       id: "found-far",
       type: "found",
-      location: { name: "Los Angeles", lat: 34.0522, lng: -118.2437 },
+      location: { name: "Mysuru Campus", lat: 12.2958, lng: 76.6394 },
     });
     const wrongCategoryFound = makeItem({
       id: "found-wrong-cat",

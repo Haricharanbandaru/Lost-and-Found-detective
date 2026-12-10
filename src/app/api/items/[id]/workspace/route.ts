@@ -35,6 +35,7 @@ export async function GET(request: Request, context: RouteContext) {
         ]);
 
         const isVerified = session?.status === "verified";
+        const canSeePickupCode = id === match.lostItemId || recovery?.status === "closed";
         return {
           match,
           counterpartyItem: counterparty ? toPublicItem(counterparty) : null,
@@ -49,7 +50,12 @@ export async function GET(request: Request, context: RouteContext) {
                 questions: toPublicVerificationQuestions(session.questions),
               }
             : null,
-          recovery: isVerified ? recovery : null,
+          recovery:
+            isVerified && recovery
+              ? canSeePickupCode
+                ? recovery
+                : { ...recovery, pickupCode: "****-****" }
+              : null,
         };
       }),
     );

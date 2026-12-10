@@ -18,10 +18,10 @@ function createReportedLostBackpack(id = "lost-backpack-test"): ItemRecord {
     type: "lost",
     title: "Lost Matte Black Fjallraven Kanken Backpack",
     description:
-      "Lost my matte black Fjallraven Kanken backpack with a yellow enamel pin near Main Library.",
+      "Lost my matte black Fjallraven Kanken backpack with a yellow enamel pin near JRD Tata Library.",
     occurredAt: "2026-12-09T15:00:00.000Z",
-    location: { name: "Main Library Entrance", lat: 37.4276, lng: -122.1695 },
-    contactInfo: "claimant@campus.example.edu",
+    location: { name: "JRD Tata Library Entrance, Bengaluru", lat: 13.0218, lng: 77.567 },
+    contactInfo: "claimant@iisc-campus.example.in",
     privateNote: "Silver TI-84 calculator inside",
     imageDataUrl: null,
     attributes: null,

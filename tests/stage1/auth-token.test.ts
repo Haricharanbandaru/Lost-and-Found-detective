@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { authorizeItemAccess, createAccessToken, verifyAccessToken } from "@/lib/auth-token";
+import {
+  authorizeItemAccess,
+  authorizeReviewerSecret,
+  createAccessToken,
+  verifyAccessToken,
+} from "@/lib/auth-token";
 
 const TEST_SECRET = "test-signing-secret-with-at-least-32-chars";
 
@@ -58,5 +63,21 @@ describe("signed access tokens", () => {
     if (auth.ok) {
       expect(auth.payload.itemId).toBe("item-123");
     }
+  });
+
+  it("verifies server-side reviewer secrets with timing-safe comparison", () => {
+    expect(authorizeReviewerSecret(new Headers(), TEST_SECRET)).toBe(false);
+    expect(authorizeReviewerSecret(new Headers({ "x-reviewer-secret": "short" }), "short")).toBe(
+      false,
+    );
+    expect(
+      authorizeReviewerSecret(
+        new Headers({ "x-reviewer-secret": "wrong-reviewer-secret-value-1234" }),
+        TEST_SECRET,
+      ),
+    ).toBe(false);
+    expect(
+      authorizeReviewerSecret(new Headers({ "x-reviewer-secret": TEST_SECRET }), TEST_SECRET),
+    ).toBe(true);
   });
 });

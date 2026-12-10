@@ -28,6 +28,8 @@ export async function GET(request: Request, context: RouteContext) {
     ]);
 
     const isVerified = session?.status === "verified";
+    const canSeePickupCode =
+      auth.payload.itemId === match.lostItemId || recovery?.status === "closed";
     return NextResponse.json({
       match,
       lostItem: lostItem ? toPublicItem(lostItem) : null,
@@ -48,7 +50,12 @@ export async function GET(request: Request, context: RouteContext) {
             questions: toPublicVerificationQuestions(session.questions),
           }
         : null,
-      recovery: isVerified ? recovery : null,
+      recovery:
+        isVerified && recovery
+          ? canSeePickupCode
+            ? recovery
+            : { ...recovery, pickupCode: "****-****" }
+          : null,
     });
   } catch (error) {
     return handleApiError(error, 500);

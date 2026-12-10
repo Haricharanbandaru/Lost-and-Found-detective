@@ -55,7 +55,7 @@ export function WorkspacePanel({
   const [lookupToken, setLookupToken] = useState(accessToken);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [handoverPoint, setHandoverPoint] = useState(
-    "Campus Security & Lost Property Desk (Main Library Lobby)",
+    "Main Gate Security & Lost Property Desk, IISc Bengaluru",
   );
   const [pickupCodeInput, setPickupCodeInput] = useState("");
   const [busyMatchId, setBusyMatchId] = useState<string | null>(null);
@@ -355,24 +355,30 @@ export function WorkspacePanel({
                           <p className="hint" style={{ margin: "0.35rem 0" }}>
                             {verification.lastRationale}
                           </p>
-                          <div className="row-wrap">
-                            <button
-                              type="button"
-                              className="btn btn-primary"
-                              disabled={isBusy}
-                              onClick={() => handleManualReview(match.id, "verified")}
-                            >
-                              Approve Match
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary"
-                              disabled={isBusy}
-                              onClick={() => handleManualReview(match.id, "rejected")}
-                            >
-                              Reject Match
-                            </button>
-                          </div>
+                          {workspace.item.type === "found" ? (
+                            <div className="row-wrap">
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={isBusy}
+                                onClick={() => handleManualReview(match.id, "verified")}
+                              >
+                                Approve Match
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={isBusy}
+                                onClick={() => handleManualReview(match.id, "rejected")}
+                              >
+                                Reject Match
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="hint">
+                              Awaiting decision from the found-item holder or staff reviewer.
+                            </p>
+                          )}
                         </div>
                       ) : null}
 
@@ -419,11 +425,17 @@ export function WorkspacePanel({
                             <strong>One-Time Pickup Code:</strong>{" "}
                             <code>{recovery.pickupCode}</code> ({recovery.status})
                           </p>
-                          {recovery.status === "arranged" ? (
+                          {recovery.status === "arranged" && workspace.item.type === "lost" ? (
+                            <p className="hint">
+                              Present this one-time pickup code to the found-item holder or handover
+                              desk to confirm recovery.
+                            </p>
+                          ) : null}
+                          {recovery.status === "arranged" && workspace.item.type === "found" ? (
                             <form onSubmit={(e) => handleCloseRecovery(e, match.id)}>
                               <div className="field">
                                 <label htmlFor={`pickup-${match.id}`}>
-                                  Confirm One-Time Pickup Code to Close Case
+                                  Confirm Claimant&apos;s One-Time Pickup Code to Close Case
                                 </label>
                                 <input
                                   id={`pickup-${match.id}`}

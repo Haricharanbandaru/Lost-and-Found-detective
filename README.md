@@ -114,12 +114,15 @@ Candidate pairs are pre-filtered by opposite type, distance (`<= 50 km`), time (
 
 ### Security
 
-- **Server-only secrets**: `GEMINI_API_KEY`, `AUTH_SECRET`, and Firebase Admin credentials are validated in [src/lib/env.ts](src/lib/env.ts) with a `typeof window !== "undefined"` guard and no `NEXT_PUBLIC_` exposure. `.env` is excluded in [.gitignore](.gitignore).
-- **Per-report signed authorization tokens**: [src/lib/auth-token.ts](src/lib/auth-token.ts) issues HMAC-SHA256 tokens scoped to `{ itemId, role, exp }` and verifies them with `crypto.timingSafeEqual`. Protected endpoints return `401` when missing/invalid and `403` when used on another item's record.
+- **Server-only secrets**: `GEMINI_API_KEY`, `AUTH_SECRET`, `REVIEWER_SECRET`, and Firebase Admin credentials are validated in [src/lib/env.ts](src/lib/env.ts) with a `typeof window !== "undefined"` guard and no `NEXT_PUBLIC_` exposure. `.env` and `.env.local` are excluded in [.gitignore](.gitignore).
+- **Per-report signed tokens & role enforcement**: [src/lib/auth-token.ts](src/lib/auth-token.ts) issues HMAC-SHA256 tokens scoped to `{ itemId, role, exp }` and verifies them (and `x-reviewer-secret`) with `crypto.timingSafeEqual`. Protected endpoints return `401` when missing/invalid and `403` when unauthorized by record or role:
+  - `POST /api/matches/[id]/verify`: restricted to the claimant (never the author of `targetItemId`).
+  - `POST /api/matches/[id]/review`: restricted to the found-item holder or server-side `REVIEWER_SECRET` (claimants receive `403`).
+  - `POST /api/matches/[id]/recover` (`action: "close"`): restricted to the found-item holder or `REVIEWER_SECRET` confirming the claimant's one-time `pickupCode` (claimants receive `403`, and the raw `pickupCode` is masked from the found-item holder until closure).
 - **Privacy & contact hiding**: `toPublicItem` and `toPublicVerificationQuestions` strip `contactInfo`, `privateNote`, `privateDetails`, `expectedAnswerHint`, and `embedding`. Counterparty `contactInfo` and `recovery` details stay `null` until verification status is `"verified"`.
 - **Input, image & AI output validation**: All requests and AI JSON responses are parsed with Zod ([src/domain/schemas.ts](src/domain/schemas.ts)). Images are restricted to JPEG/PNG/WebP `<= 1.5 MB` with magic-byte verification ([src/lib/sanitize.ts](src/lib/sanitize.ts)).
 - **Prompt-injection protection**: `sanitizeUntrustedText` and `wrapUntrustedXml` neutralize instruction-override patterns and wrap user text in XML data delimiters.
-- **Rate limiting & HTTP headers**: Sliding-window rate limiting ([src/lib/rate-limit.ts](src/lib/rate-limit.ts)) protects item creation, verification, review, and recovery routes; [next.config.ts](next.config.ts) sets `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
+- **Rate limiting & HTTP headers**: Sliding-window rate limiting ([src/lib/rate-limit.ts](src/lib/rate-limit.ts)) protects item creation, verification, review, and recovery routes; [next.config.ts](next.config.ts) sets `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy` (`geolocation=(self)` for the browser "Use my location" button).
 
 ### Efficiency
 
@@ -134,13 +137,13 @@ Candidate pairs are pre-filtered by opposite type, distance (`<= 50 km`), time (
 All tests run with mocked Gemini clients and in-memory/mocked repositories via Vitest (`npm test`):
 
 - [tests/stage1/env.test.ts](tests/stage1/env.test.ts) — Environment parsing and configuration detection
-- [tests/stage1/auth-token.test.ts](tests/stage1/auth-token.test.ts) — HMAC-SHA256 token signing, tampering, expiry, and `401`/`403` checks
+- [tests/stage1/auth-token.test.ts](tests/stage1/auth-token.test.ts) — HMAC-SHA256 token signing, tampering, expiry, `REVIEWER_SECRET` verification, and `401`/`403` checks
 - [tests/stage1/health.test.ts](tests/stage1/health.test.ts) — `/api/health` response and secret non-exposure
 - [tests/stage2/schemas-and-storage.test.ts](tests/stage2/schemas-and-storage.test.ts) — Matching weight sum, prompt-injection sanitization, image magic-byte checks, public projections, `MemoryRepository`
 - [tests/stage3/services.test.ts](tests/stage3/services.test.ts) — Mocked Gemini attribute extraction + cache, `gemini-embedding-2` + cosine similarity, Haversine/time math, pre-filtering, verification grading + fallback
 - [tests/stage4/agent-workflow.test.ts](tests/stage4/agent-workflow.test.ts) — State machine transition guards, Gemini function-calling workflow, fallback workflow, manual-review escalation, pickup code closure
-- [tests/stage5/api-routes.test.ts](tests/stage5/api-routes.test.ts) — Route validation, rate limiting (`429`), unauthorized access (`401`/`403`), and full verified handover flow
-- [tests/stage6/ui-and-compression.test.ts](tests/stage6/ui-and-compression.test.ts) — Image MIME/size validation and SSR accessibility/privacy assertions
+- [tests/stage5/api-routes.test.ts](tests/stage5/api-routes.test.ts) — Route validation, rate limiting (`429`), role-based `403` checks across `verify`/`review`/`recover`, pickup-code masking, `REVIEWER_SECRET` approval, and full handover flow
+- [tests/stage6/ui-and-compression.test.ts](tests/stage6/ui-and-compression.test.ts) — Image MIME/size validation, Bangalore presets & "Use my location" button, and SSR accessibility/privacy assertions
 - [tests/stage7/firestore-repo.test.ts](tests/stage7/firestore-repo.test.ts) — `FirestoreRepository` persistence contract with mocked Firestore
 
 Run all checks locally:
@@ -171,10 +174,10 @@ npm run build
    npm install
    ```
 2. Copy `.env.example` to `.env.local` and configure as needed:
-   - **Zero-config demo mode**: Leave `GEMINI_API_KEY` empty and `STORAGE_BACKEND=memory` to run with seeded data and deterministic rule-based fallbacks.
+   - **Zero-config demo mode**: Leave `GEMINI_API_KEY` empty and `STORAGE_BACKEND=memory` to run with Bangalore (IISc Bengaluru) seeded data and deterministic rule-based fallbacks.
    - **With Gemini AI**: Set `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.8-flash`, and `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`.
    - **With Cloud Firestore**: Set `STORAGE_BACKEND=firestore`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`, and deploy [firestore.rules](firestore.rules).
-   - **Production auth**: Set `AUTH_SECRET` to a random 32+ character string.
+   - **Production auth**: Set `AUTH_SECRET` (and optionally `REVIEWER_SECRET` for staff manual-review/handover overrides) to random 32+ character strings.
 3. Start the dev server:
    ```bash
    npm run dev

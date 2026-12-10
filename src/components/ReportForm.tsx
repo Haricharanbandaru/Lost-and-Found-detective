@@ -11,9 +11,9 @@ export interface ReportCreatedPayload {
 }
 
 const LOCATION_PRESETS = [
-  { label: "Main Library", lat: 37.4275, lng: -122.1697 },
-  { label: "Student Union Cafe", lat: 37.4248, lng: -122.1704 },
-  { label: "Engineering Quad", lat: 37.4282, lng: -122.1731 },
+  { label: "JRD Tata Library (IISc Bengaluru)", lat: 13.0219, lng: 77.5671 },
+  { label: "Prakruthi Cafeteria (IISc Bengaluru)", lat: 13.0176, lng: 77.5655 },
+  { label: "CSA Engineering Quad (IISc Bengaluru)", lat: 13.0235, lng: 77.5648 },
 ] as const;
 
 interface ReportFormProps {
@@ -30,9 +30,10 @@ export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     return now.toISOString().slice(0, 16);
   });
-  const [locationName, setLocationName] = useState("Main Library");
-  const [lat, setLat] = useState("37.4275");
-  const [lng, setLng] = useState("-122.1697");
+  const [locationName, setLocationName] = useState("JRD Tata Memorial Library, Bengaluru");
+  const [lat, setLat] = useState("13.0219");
+  const [lng, setLng] = useState("77.5671");
+  const [locating, setLocating] = useState(false);
   const [contactInfo, setContactInfo] = useState("");
   const [privateNote, setPrivateNote] = useState("");
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -58,6 +59,33 @@ export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
     setLocationName(preset.label);
     setLat(String(preset.lat));
     setLng(String(preset.lng));
+  }
+
+  function handleUseMyLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      onAnnounce("Geolocation is not supported by your browser.", "error");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLat(position.coords.latitude.toFixed(6));
+        setLng(position.coords.longitude.toFixed(6));
+        if (!locationName.trim()) {
+          setLocationName("Current GPS Location");
+        }
+        setLocating(false);
+        onAnnounce("Updated coordinates from your browser location.", "success");
+      },
+      (err) => {
+        setLocating(false);
+        onAnnounce(
+          err.message || "Unable to access your location. You can pick a campus preset instead.",
+          "error",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -190,6 +218,14 @@ export function ReportForm({ onCreated, onAnnounce }: ReportFormProps) {
         <div className="field">
           <label htmlFor="report-location">Location Name</label>
           <div className="row-wrap" style={{ marginBottom: "0.4rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleUseMyLocation}
+              disabled={locating}
+            >
+              {locating ? "Locating..." : "Use my location"}
+            </button>
             {LOCATION_PRESETS.map((preset) => (
               <button
                 key={preset.label}

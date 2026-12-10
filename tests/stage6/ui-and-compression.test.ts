@@ -22,7 +22,7 @@ describe("Stage 6: Accessible UI & Image Compression", () => {
     await expect(compressImageFile(oversized)).rejects.toThrow(/under 10 MB/i);
   });
 
-  it("renders semantic accessible landmarks, labels, aria-live region, and hides private fields in SSR HTML", async () => {
+  it("renders semantic accessible landmarks, Bangalore defaults, Use my location button, and hides private fields in SSR HTML", async () => {
     const element = await HomePage();
     const html = renderToStaticMarkup(element);
 
@@ -33,10 +33,12 @@ describe("Stage 6: Accessible UI & Image Compression", () => {
     expect(html).toContain('for="report-title"');
     expect(html).toContain('for="report-description"');
     expect(html).toContain('for="report-image"');
-    expect(html).toContain("Matte Black Fjallraven Backpack near Main Library");
+    expect(html).toContain("Use my location");
+    expect(html).toContain("JRD Tata Library (IISc Bengaluru)");
+    expect(html).toContain("Matte Black Fjallraven Backpack near JRD Tata Library");
 
     // Ensure seeded private notes and contact emails never appear in public SSR HTML
-    expect(html).not.toContain("library-desk@campus.example.edu");
+    expect(html).not.toContain("library-desk@iisc-campus.example.in");
     expect(html).not.toContain("TI-84 calculator");
     expect(html).not.toContain("M.R.");
   });

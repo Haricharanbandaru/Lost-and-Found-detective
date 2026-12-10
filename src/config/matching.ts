@@ -29,6 +29,6 @@ export const MATCHING_CONFIG = {
     maxPrivateNoteLength: 500,
   },
   defaults: {
-    handoverPoint: "Campus Security & Lost Property Desk (Main Library Lobby)",
+    handoverPoint: "Main Gate Security & Lost Property Desk, IISc Bengaluru",
   },
 } as const;

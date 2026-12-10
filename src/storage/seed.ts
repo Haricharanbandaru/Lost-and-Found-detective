@@ -5,16 +5,16 @@ export function createSeedItems(): ItemRecord[] {
     {
       id: "seed-found-backpack-1",
       type: "found",
-      title: "Matte Black Fjallraven Backpack near Main Library",
+      title: "Matte Black Fjallraven Backpack near JRD Tata Library",
       description:
-        "Found a matte black Fjallraven Kanken backpack left on a study bench on the 2nd floor of Main Library. Has a small yellow enamel pin on the front pocket.",
+        "Found a matte black Fjallraven Kanken backpack left on a study bench on the 2nd floor of JRD Tata Memorial Library. Has a small yellow enamel pin on the front pocket.",
       occurredAt: "2026-12-09T14:30:00.000Z",
       location: {
-        name: "Main Library 2nd Floor",
-        lat: 37.4275,
-        lng: -122.1697,
+        name: "JRD Tata Memorial Library 2nd Floor, Bengaluru",
+        lat: 13.0219,
+        lng: 77.5671,
       },
-      contactInfo: "library-desk@campus.example.edu",
+      contactInfo: "library-desk@iisc-campus.example.in",
       privateNote:
         "Contains a silver TI-84 calculator and a green notebook with 'CS101' written inside.",
       imageDataUrl: null,
@@ -58,16 +58,16 @@ export function createSeedItems(): ItemRecord[] {
     {
       id: "seed-found-earbuds-1",
       type: "found",
-      title: "White Wireless Earbuds Case at Student Union Cafe",
+      title: "White Wireless Earbuds Case at Prakruthi Cafeteria",
       description:
-        "Found a white Apple AirPods Pro charging case under table 4 in the Student Union Cafe. Slight scuff mark on the lid.",
+        "Found a white Apple AirPods Pro charging case under table 4 in Prakruthi Student Cafeteria. Slight scuff mark on the lid.",
       occurredAt: "2026-12-09T18:15:00.000Z",
       location: {
-        name: "Student Union Cafe",
-        lat: 37.4248,
-        lng: -122.1704,
+        name: "Prakruthi Cafeteria, IISc Bengaluru",
+        lat: 13.0176,
+        lng: 77.5655,
       },
-      contactInfo: "union-lostfound@campus.example.edu",
+      contactInfo: "cafeteria-lostfound@iisc-campus.example.in",
       privateNote: "Engraved initials 'M.R.' inside the lid and blue silicone ear tips.",
       imageDataUrl: null,
       attributes: {
@@ -107,16 +107,16 @@ export function createSeedItems(): ItemRecord[] {
     {
       id: "seed-lost-bottle-1",
       type: "lost",
-      title: "Navy Blue Hydro Flask Water Bottle in Engineering Quad",
+      title: "Navy Blue Hydro Flask Water Bottle near CSA Quad",
       description:
-        "Lost a 32oz navy blue Hydro Flask stainless steel bottle near the Engineering Quad fountain around noon.",
+        "Lost a 32oz navy blue Hydro Flask stainless steel bottle near the CSA Engineering Quad fountain around noon.",
       occurredAt: "2026-12-10T07:30:00.000Z",
       location: {
-        name: "Engineering Quad",
-        lat: 37.4282,
-        lng: -122.1731,
+        name: "CSA Engineering Quad, IISc Bengaluru",
+        lat: 13.0235,
+        lng: 77.5648,
       },
-      contactInfo: "alex.rivera@campus.example.edu",
+      contactInfo: "ananya.rao@iisc-campus.example.in",
       privateNote: "Has a mountain sticker on the bottom and a dent near the cap.",
       imageDataUrl: null,
       attributes: {

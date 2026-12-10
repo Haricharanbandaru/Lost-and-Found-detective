@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveManualReview } from "@/agent/detective-agent";
 import { enforceRateLimit, handleApiError, readJsonBody } from "@/lib/api-helpers";
-import { authorizeItemAccess } from "@/lib/auth-token";
+import { authorizeItemAccess, authorizeReviewerSecret } from "@/lib/auth-token";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -25,9 +25,21 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Match not found." }, { status: 404 });
     }
 
-    const auth = authorizeItemAccess(request.headers, [match.lostItemId, match.foundItemId]);
-    if (!auth.ok) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    // Only a staff reviewer (x-reviewer-secret) or the found-item holder may resolve manual review.
+    const isReviewer = authorizeReviewerSecret(request.headers);
+    if (!isReviewer) {
+      const auth = authorizeItemAccess(request.headers, [match.foundItemId]);
+      if (!auth.ok) {
+        return NextResponse.json(
+          {
+            error:
+              auth.status === 403
+                ? "Only the found-item holder or an authorized reviewer may decide manual review."
+                : auth.error,
+          },
+          { status: auth.status },
+        );
+      }
     }
 
     const body = await readJsonBody(request);

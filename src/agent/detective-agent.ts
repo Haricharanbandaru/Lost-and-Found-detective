@@ -634,7 +634,7 @@ export async function arrangeMatchRecovery(
         recipientItemId: match.foundItemId,
         matchId,
         title: "Recovery Handover Arranged",
-        message: `Handover scheduled at ${handoverPoint}. Ask claimant for one-time code ${pickupCode}.`,
+        message: `Handover scheduled at ${handoverPoint}. Ask the claimant for their one-time pickup code at handover to close the case.`,
       }),
     ),
   ]);

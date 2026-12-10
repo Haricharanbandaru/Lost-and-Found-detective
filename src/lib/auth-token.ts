@@ -123,3 +123,17 @@ export function authorizeItemAccess(
   }
   return { ok: true, payload };
 }
+
+export function authorizeReviewerSecret(headers: Headers, explicitSecret?: string): boolean {
+  const provided = headers.get("x-reviewer-secret")?.trim() ?? "";
+  const expected = explicitSecret?.trim() || getServerEnv().REVIEWER_SECRET;
+  if (expected.length < 16 || provided.length === 0) {
+    return false;
+  }
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}

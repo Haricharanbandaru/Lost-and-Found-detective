@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { arrangeMatchRecovery, closeMatchRecovery } from "@/agent/detective-agent";
 import { enforceRateLimit, handleApiError, readJsonBody } from "@/lib/api-helpers";
-import { authorizeItemAccess } from "@/lib/auth-token";
+import { authorizeItemAccess, authorizeReviewerSecret } from "@/lib/auth-token";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -35,17 +35,44 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Match not found." }, { status: 404 });
     }
 
-    const auth = authorizeItemAccess(request.headers, [match.lostItemId, match.foundItemId]);
-    if (!auth.ok) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
-    }
-
     const body = await readJsonBody(request);
     const parsed = RecoverActionSchema.parse(body);
+    const isReviewer = authorizeReviewerSecret(request.headers);
 
     if (parsed.action === "arrange") {
+      let callerItemId: string | null = null;
+      if (!isReviewer) {
+        const auth = authorizeItemAccess(request.headers, [match.lostItemId, match.foundItemId]);
+        if (!auth.ok) {
+          return NextResponse.json({ error: auth.error }, { status: auth.status });
+        }
+        callerItemId = auth.payload.itemId;
+      }
+
       const result = await arrangeMatchRecovery(id, { handoverPoint: parsed.handoverPoint }, repo);
-      return NextResponse.json(result);
+      const canSeePickupCode = isReviewer || callerItemId === match.lostItemId;
+      return NextResponse.json({
+        match: result.match,
+        recovery: canSeePickupCode
+          ? result.recovery
+          : { ...result.recovery, pickupCode: "****-****" },
+      });
+    }
+
+    // Only the found-item holder or authorized handover staff may confirm the one-time pickup code and close.
+    if (!isReviewer) {
+      const auth = authorizeItemAccess(request.headers, [match.foundItemId]);
+      if (!auth.ok) {
+        return NextResponse.json(
+          {
+            error:
+              auth.status === 403
+                ? "Only the found-item holder or handover staff may confirm the pickup code and close recovery."
+                : auth.error,
+          },
+          { status: auth.status },
+        );
+      }
     }
 
     const result = await closeMatchRecovery(id, parsed.pickupCode, repo);

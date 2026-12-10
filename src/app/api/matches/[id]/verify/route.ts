@@ -21,9 +21,25 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Match not found." }, { status: 404 });
     }
 
-    const auth = authorizeItemAccess(request.headers, [match.lostItemId, match.foundItemId]);
+    const session = await repo.getVerificationByMatchId(id);
+    if (!session) {
+      return NextResponse.json({ error: "Verification session not found." }, { status: 404 });
+    }
+
+    // Only the counterparty claimant (not the author of session.targetItemId) may answer verification.
+    const claimantItemId =
+      session.targetItemId === match.foundItemId ? match.lostItemId : match.foundItemId;
+    const auth = authorizeItemAccess(request.headers, [claimantItemId]);
     if (!auth.ok) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(
+        {
+          error:
+            auth.status === 403
+              ? "Only the claimant for this match may submit verification answers."
+              : auth.error,
+        },
+        { status: auth.status },
+      );
     }
 
     const body = await readJsonBody(request);
