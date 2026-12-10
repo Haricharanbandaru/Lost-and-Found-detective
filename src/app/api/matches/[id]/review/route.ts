@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveManualReview } from "@/agent/detective-agent";
-import { enforceRateLimit, handleApiError, readJsonBody } from "@/lib/api-helpers";
-import { authorizeItemAccess, authorizeReviewerSecret } from "@/lib/auth-token";
+import {
+  enforceRateLimit,
+  handleApiError,
+  loadMatchOrError,
+  readJsonBody,
+  requireItemOrReviewerAuth,
+} from "@/lib/api-helpers";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -20,26 +25,18 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const repo = getRepository();
-    const match = await repo.getMatchById(id);
-    if (!match) {
-      return NextResponse.json({ error: "Match not found." }, { status: 404 });
+    const matchLookup = await loadMatchOrError(id, repo);
+    if (!matchLookup.ok) {
+      return matchLookup.response;
     }
 
-    // Only a staff reviewer (x-reviewer-secret) or the found-item holder may resolve manual review.
-    const isReviewer = authorizeReviewerSecret(request.headers);
-    if (!isReviewer) {
-      const auth = authorizeItemAccess(request.headers, [match.foundItemId]);
-      if (!auth.ok) {
-        return NextResponse.json(
-          {
-            error:
-              auth.status === 403
-                ? "Only the found-item holder or an authorized reviewer may decide manual review."
-                : auth.error,
-          },
-          { status: auth.status },
-        );
-      }
+    const auth = requireItemOrReviewerAuth(
+      request.headers,
+      [matchLookup.match.foundItemId],
+      "Only the found-item holder or an authorized reviewer may decide manual review.",
+    );
+    if (!auth.ok) {
+      return auth.response;
     }
 
     const body = await readJsonBody(request);
@@ -47,6 +44,6 @@ export async function POST(request: Request, context: RouteContext) {
     const updatedMatch = await resolveManualReview(id, parsed.decision, repo);
     return NextResponse.json({ match: updatedMatch });
   } catch (error) {
-    return handleApiError(error, 400);
+    return handleApiError(error, 400, "matches:review");
   }
 }

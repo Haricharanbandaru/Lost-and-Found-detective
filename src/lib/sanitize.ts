@@ -40,6 +40,12 @@ export interface ParsedImageDataUrl {
   byteLength: number;
 }
 
+const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function hasPngHeader(bytes: Buffer): boolean {
+  return PNG_MAGIC_BYTES.every((value, index) => bytes[index] === value);
+}
+
 function hasExpectedMagicBytes(mimeType: SupportedImageMime, bytes: Buffer): boolean {
   if (bytes.length < 12) {
     return false;
@@ -48,18 +54,8 @@ function hasExpectedMagicBytes(mimeType: SupportedImageMime, bytes: Buffer): boo
     return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   }
   if (mimeType === "image/png") {
-    return (
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a
-    );
+    return hasPngHeader(bytes);
   }
-  // WebP: RIFF....WEBP
   return (
     bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
     bytes.subarray(8, 12).toString("ascii") === "WEBP"

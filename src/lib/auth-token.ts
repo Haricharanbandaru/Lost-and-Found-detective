@@ -53,43 +53,40 @@ export function createAccessToken(
   return `${encoded}.${signature}`;
 }
 
-export function verifyAccessToken(
-  token: string,
-  options: { nowSeconds?: number; secret?: string } = {},
-): AccessTokenPayload | null {
-  const parts = token.split(".");
-  if (parts.length !== 2) {
-    return null;
-  }
-  const [encoded, providedSig] = parts;
-  if (!encoded || !providedSig) {
-    return null;
-  }
-
-  const expectedSig = signEncodedPayload(encoded, resolveSigningSecret(options.secret));
-  const providedBuf = Buffer.from(providedSig, "utf8");
-  const expectedBuf = Buffer.from(expectedSig, "utf8");
-  if (providedBuf.length !== expectedBuf.length) {
-    return null;
-  }
-  if (!crypto.timingSafeEqual(providedBuf, expectedBuf)) {
-    return null;
-  }
-
+function decodeAndCheckExpiry(encoded: string, nowSeconds: number): AccessTokenPayload | null {
   try {
     const decoded = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as unknown;
     const parsed = tokenPayloadSchema.safeParse(decoded);
-    if (!parsed.success) {
-      return null;
-    }
-    const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
-    if (parsed.data.exp < nowSeconds) {
+    if (!parsed.success || parsed.data.exp < nowSeconds) {
       return null;
     }
     return parsed.data;
   } catch {
     return null;
   }
+}
+
+export function verifyAccessToken(
+  token: string,
+  options: { nowSeconds?: number; secret?: string } = {},
+): AccessTokenPayload | null {
+  const [encoded, providedSig, extra] = token.split(".");
+  if (!encoded || !providedSig || extra !== undefined) {
+    return null;
+  }
+
+  const expectedSig = signEncodedPayload(encoded, resolveSigningSecret(options.secret));
+  const providedBuf = Buffer.from(providedSig, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return null;
+  }
+
+  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  return decodeAndCheckExpiry(encoded, nowSeconds);
 }
 
 export function extractBearerOrHeaderToken(headers: Headers): string | null {

@@ -58,41 +58,71 @@ const DEMO_STEPS = [
   },
 ] as const;
 
-export function DemoWalkthrough({ open, onClose }: DemoWalkthroughProps) {
-  const [stepIndex, setStepIndex] = useState(0);
-
-  if (!open) {
-    return null;
-  }
-
-  const current = DEMO_STEPS[stepIndex]!;
-
+function DemoStepControls({
+  stepIndex,
+  totalSteps,
+  onPrev,
+  onNext,
+  onFinish,
+}: {
+  stepIndex: number;
+  totalSteps: number;
+  onPrev: () => void;
+  onNext: () => void;
+  onFinish: () => void;
+}) {
   return (
-    <section
-      aria-labelledby="demo-walkthrough-heading"
-      className="card demo-panel"
-      style={{ marginBottom: "1.5rem" }}
-    >
-      <div
-        className="row-wrap"
-        style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}
+    <div className="row-wrap" style={{ justifyContent: "space-between", marginTop: "0.9rem" }}>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={stepIndex === 0}
+        onClick={onPrev}
       >
-        <div>
-          <span className="badge badge-info">Interactive Demo (Synthetic Data Only)</span>
-          <h2 id="demo-walkthrough-heading" style={{ margin: "0.35rem 0 0" }}>
-            Guided Judge Walkthrough
-          </h2>
-        </div>
-        <button type="button" className="btn btn-secondary" onClick={onClose}>
-          Close demo
+        Previous step
+      </button>
+      <span className="hint">
+        Step {stepIndex + 1} of {totalSteps}
+      </span>
+      {stepIndex < totalSteps - 1 ? (
+        <button type="button" className="btn btn-primary" onClick={onNext}>
+          Next step
         </button>
+      ) : (
+        <button type="button" className="btn btn-primary" onClick={onFinish}>
+          Finish demo
+        </button>
+      )}
+    </div>
+  );
+}
+
+function DemoHeader({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="row-wrap" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
+      <div>
+        <span className="badge badge-info">Interactive Demo (Synthetic Data Only)</span>
+        <h2 id="demo-walkthrough-heading" style={{ margin: "0.35rem 0 0" }}>
+          Guided Judge Walkthrough
+        </h2>
       </div>
+      <button type="button" className="btn btn-secondary" onClick={onClose}>
+        Close demo
+      </button>
+    </div>
+  );
+}
 
-      <p className="hint" style={{ marginBottom: "0.9rem" }}>
-        Uses self-contained sample data only. No real user records, private notes, or contacts are
-        accessed or exposed.
-      </p>
-
+function DemoTabsAndBody({
+  stepIndex,
+  onSelectStep,
+}: {
+  stepIndex: number;
+  onSelectStep: (idx: number) => void;
+}) {
+  const current = DEMO_STEPS[stepIndex]!;
+  return (
+    <>
       <div className="stepper" role="tablist" aria-label="Demo workflow steps">
         {DEMO_STEPS.map((item, idx) => (
           <button
@@ -101,13 +131,12 @@ export function DemoWalkthrough({ open, onClose }: DemoWalkthroughProps) {
             role="tab"
             aria-selected={idx === stepIndex}
             className={`stepper-btn ${idx === stepIndex ? "active" : ""}`}
-            onClick={() => setStepIndex(idx)}
+            onClick={() => onSelectStep(idx)}
           >
             {item.step}
           </button>
         ))}
       </div>
-
       <div className="subcard" role="tabpanel" style={{ marginTop: "0.9rem" }}>
         <div className="row-wrap" style={{ justifyContent: "space-between" }}>
           <h3 style={{ margin: 0 }}>{current.title}</h3>
@@ -120,40 +149,38 @@ export function DemoWalkthrough({ open, onClose }: DemoWalkthroughProps) {
           ))}
         </ul>
       </div>
+    </>
+  );
+}
 
-      <div className="row-wrap" style={{ justifyContent: "space-between", marginTop: "0.9rem" }}>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={stepIndex === 0}
-          onClick={() => setStepIndex((prev) => Math.max(0, prev - 1))}
-        >
-          Previous step
-        </button>
-        <span className="hint">
-          Step {stepIndex + 1} of {DEMO_STEPS.length}
-        </span>
-        {stepIndex < DEMO_STEPS.length - 1 ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setStepIndex((prev) => Math.min(DEMO_STEPS.length - 1, prev + 1))}
-          >
-            Next step
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setStepIndex(0);
-              onClose();
-            }}
-          >
-            Finish demo
-          </button>
-        )}
-      </div>
+export function DemoWalkthrough({ open, onClose }: DemoWalkthroughProps) {
+  const [stepIndex, setStepIndex] = useState(0);
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-labelledby="demo-walkthrough-heading"
+      className="card demo-panel"
+      style={{ marginBottom: "1.5rem" }}
+    >
+      <DemoHeader onClose={onClose} />
+      <p className="hint" style={{ marginBottom: "0.9rem" }}>
+        Uses self-contained sample data only. No real user records, private notes, or contacts are
+        accessed or exposed.
+      </p>
+      <DemoTabsAndBody stepIndex={stepIndex} onSelectStep={setStepIndex} />
+      <DemoStepControls
+        stepIndex={stepIndex}
+        totalSteps={DEMO_STEPS.length}
+        onPrev={() => setStepIndex((prev) => Math.max(0, prev - 1))}
+        onNext={() => setStepIndex((prev) => Math.min(DEMO_STEPS.length - 1, prev + 1))}
+        onFinish={() => {
+          setStepIndex(0);
+          onClose();
+        }}
+      />
     </section>
   );
 }

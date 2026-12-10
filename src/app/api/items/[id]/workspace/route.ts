@@ -1,10 +1,37 @@
 import { NextResponse } from "next/server";
-import { toPublicItem, toPublicVerificationQuestions } from "@/domain/schemas";
-import { handleApiError } from "@/lib/api-helpers";
+import { toPublicItem, type MatchRecord } from "@/domain/schemas";
+import {
+  formatPublicRecoveryView,
+  formatPublicVerificationView,
+  handleApiError,
+} from "@/lib/api-helpers";
 import { authorizeItemAccess } from "@/lib/auth-token";
+import type { LostFoundRepository } from "@/storage/repository";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+async function buildWorkspaceMatchEntry(
+  viewerItemId: string,
+  match: MatchRecord,
+  repo: LostFoundRepository,
+) {
+  const counterpartyId = match.lostItemId === viewerItemId ? match.foundItemId : match.lostItemId;
+  const [counterparty, session, recovery] = await Promise.all([
+    repo.getItemById(counterpartyId),
+    repo.getVerificationByMatchId(match.id),
+    repo.getRecoveryByMatchId(match.id),
+  ]);
+
+  const isVerified = session?.status === "verified";
+  return {
+    match,
+    counterpartyItem: counterparty ? toPublicItem(counterparty) : null,
+    counterpartyContact: isVerified && counterparty ? counterparty.contactInfo : null,
+    verification: formatPublicVerificationView(session),
+    recovery: formatPublicRecoveryView(recovery, session, viewerItemId, match.lostItemId),
+  };
+}
 
 export async function GET(request: Request, context: RouteContext) {
   try {
@@ -24,40 +51,8 @@ export async function GET(request: Request, context: RouteContext) {
       repo.listMatchesForItem(id),
       repo.listNotificationsForItem(id),
     ]);
-
     const enrichedMatches = await Promise.all(
-      matches.map(async (match) => {
-        const counterpartyId = match.lostItemId === id ? match.foundItemId : match.lostItemId;
-        const [counterparty, session, recovery] = await Promise.all([
-          repo.getItemById(counterpartyId),
-          repo.getVerificationByMatchId(match.id),
-          repo.getRecoveryByMatchId(match.id),
-        ]);
-
-        const isVerified = session?.status === "verified";
-        const canSeePickupCode = id === match.lostItemId || recovery?.status === "closed";
-        return {
-          match,
-          counterpartyItem: counterparty ? toPublicItem(counterparty) : null,
-          counterpartyContact: isVerified && counterparty ? counterparty.contactInfo : null,
-          verification: session
-            ? {
-                status: session.status,
-                attempts: session.attempts,
-                maxAttempts: session.maxAttempts,
-                lastScore: session.lastScore,
-                lastRationale: session.lastRationale,
-                questions: toPublicVerificationQuestions(session.questions),
-              }
-            : null,
-          recovery:
-            isVerified && recovery
-              ? canSeePickupCode
-                ? recovery
-                : { ...recovery, pickupCode: "****-****" }
-              : null,
-        };
-      }),
+      matches.map((match) => buildWorkspaceMatchEntry(id, match, repo)),
     );
 
     return NextResponse.json({
@@ -71,6 +66,6 @@ export async function GET(request: Request, context: RouteContext) {
       matches: enrichedMatches,
     });
   } catch (error) {
-    return handleApiError(error, 500);
+    return handleApiError(error, 500, "items:workspace");
   }
 }

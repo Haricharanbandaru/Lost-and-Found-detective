@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { arrangeMatchRecovery, closeMatchRecovery } from "@/agent/detective-agent";
-import { enforceRateLimit, handleApiError, readJsonBody } from "@/lib/api-helpers";
-import { authorizeItemAccess, authorizeReviewerSecret } from "@/lib/auth-token";
+import {
+  enforceRateLimit,
+  handleApiError,
+  loadMatchOrError,
+  readJsonBody,
+  requireItemOrReviewerAuth,
+} from "@/lib/api-helpers";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -30,27 +35,26 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const repo = getRepository();
-    const match = await repo.getMatchById(id);
-    if (!match) {
-      return NextResponse.json({ error: "Match not found." }, { status: 404 });
+    const matchLookup = await loadMatchOrError(id, repo);
+    if (!matchLookup.ok) {
+      return matchLookup.response;
     }
 
+    const { match } = matchLookup;
     const body = await readJsonBody(request);
     const parsed = RecoverActionSchema.parse(body);
-    const isReviewer = authorizeReviewerSecret(request.headers);
 
     if (parsed.action === "arrange") {
-      let callerItemId: string | null = null;
-      if (!isReviewer) {
-        const auth = authorizeItemAccess(request.headers, [match.lostItemId, match.foundItemId]);
-        if (!auth.ok) {
-          return NextResponse.json({ error: auth.error }, { status: auth.status });
-        }
-        callerItemId = auth.payload.itemId;
+      const auth = requireItemOrReviewerAuth(
+        request.headers,
+        [match.lostItemId, match.foundItemId],
+        "You are not authorized to arrange recovery for this match.",
+      );
+      if (!auth.ok) {
+        return auth.response;
       }
-
       const result = await arrangeMatchRecovery(id, { handoverPoint: parsed.handoverPoint }, repo);
-      const canSeePickupCode = isReviewer || callerItemId === match.lostItemId;
+      const canSeePickupCode = auth.isReviewer || auth.itemId === match.lostItemId;
       return NextResponse.json({
         match: result.match,
         recovery: canSeePickupCode
@@ -59,25 +63,18 @@ export async function POST(request: Request, context: RouteContext) {
       });
     }
 
-    // Only the found-item holder or authorized handover staff may confirm the one-time pickup code and close.
-    if (!isReviewer) {
-      const auth = authorizeItemAccess(request.headers, [match.foundItemId]);
-      if (!auth.ok) {
-        return NextResponse.json(
-          {
-            error:
-              auth.status === 403
-                ? "Only the found-item holder or handover staff may confirm the pickup code and close recovery."
-                : auth.error,
-          },
-          { status: auth.status },
-        );
-      }
+    const closeAuth = requireItemOrReviewerAuth(
+      request.headers,
+      [match.foundItemId],
+      "Only the found-item holder or handover staff may confirm the pickup code and close recovery.",
+    );
+    if (!closeAuth.ok) {
+      return closeAuth.response;
     }
 
     const result = await closeMatchRecovery(id, parsed.pickupCode, repo);
     return NextResponse.json(result);
   } catch (error) {
-    return handleApiError(error, 400);
+    return handleApiError(error, 400, "matches:recover");
   }
 }

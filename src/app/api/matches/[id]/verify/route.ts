@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { submitVerificationAndAdvance } from "@/agent/detective-agent";
 import { SubmitVerificationAnswersSchema } from "@/domain/schemas";
-import { enforceRateLimit, handleApiError, readJsonBody } from "@/lib/api-helpers";
+import {
+  enforceRateLimit,
+  handleApiError,
+  loadMatchOrError,
+  readJsonBody,
+} from "@/lib/api-helpers";
 import { authorizeItemAccess } from "@/lib/auth-token";
 import { getRepository } from "@/storage";
 
@@ -16,9 +21,9 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const repo = getRepository();
-    const match = await repo.getMatchById(id);
-    if (!match) {
-      return NextResponse.json({ error: "Match not found." }, { status: 404 });
+    const matchLookup = await loadMatchOrError(id, repo);
+    if (!matchLookup.ok) {
+      return matchLookup.response;
     }
 
     const session = await repo.getVerificationByMatchId(id);
@@ -26,7 +31,7 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Verification session not found." }, { status: 404 });
     }
 
-    // Only the counterparty claimant (not the author of session.targetItemId) may answer verification.
+    const { match } = matchLookup;
     const claimantItemId =
       session.targetItemId === match.foundItemId ? match.lostItemId : match.foundItemId;
     const auth = authorizeItemAccess(request.headers, [claimantItemId]);
@@ -59,6 +64,6 @@ export async function POST(request: Request, context: RouteContext) {
       contactUnlocked: result.outcome === "verified",
     });
   } catch (error) {
-    return handleApiError(error, 400);
+    return handleApiError(error, 400, "matches:verify");
   }
 }

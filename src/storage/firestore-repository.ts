@@ -1,17 +1,28 @@
 import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
-import type {
-  ExtractedAttributes,
-  ItemRecord,
-  ItemType,
-  MatchRecord,
-  NotificationRecord,
-  RecoveryRecord,
-  VerificationSession,
+import { z } from "zod";
+import {
+  ExtractedAttributesSchema,
+  ItemRecordSchema,
+  MatchRecordSchema,
+  NotificationRecordSchema,
+  RecoveryRecordSchema,
+  VerificationSessionSchema,
+  type ExtractedAttributes,
+  type ItemRecord,
+  type ItemType,
+  type MatchRecord,
+  type NotificationRecord,
+  type RecoveryRecord,
+  type VerificationSession,
 } from "@/domain/schemas";
 import { getServerEnv } from "@/lib/env";
+import { logSafeWarn } from "@/lib/logger";
 import type { LostFoundRepository } from "./repository";
 import { createSeedItems } from "./seed";
+
+const CachedAttributesDocSchema = z.object({ attributes: ExtractedAttributesSchema });
+const CachedEmbeddingDocSchema = z.object({ embedding: z.array(z.number()) });
 
 let cachedDb: Firestore | null = null;
 
@@ -21,7 +32,6 @@ function getFirestoreClient(): Firestore {
   }
   const env = getServerEnv();
   const privateKey = env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n");
-
   const existingApp = getApps().find((app) => app.name === "lost-found-detective");
   const app: App =
     existingApp ??
@@ -40,6 +50,15 @@ function getFirestoreClient(): Firestore {
   db.settings({ ignoreUndefinedProperties: true });
   cachedDb = db;
   return db;
+}
+
+function parseDoc<T>(schema: z.ZodType<T>, raw: unknown, context: string): T | null {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    logSafeWarn("firestore", `Invalid document skipped in ${context}.`);
+    return null;
+  }
+  return parsed.data;
 }
 
 export class FirestoreRepository implements LostFoundRepository {
@@ -65,6 +84,26 @@ export class FirestoreRepository implements LostFoundRepository {
     }
   }
 
+  private async readDoc<T>(col: string, id: string, schema: z.ZodType<T>): Promise<T | null> {
+    const doc = await this.db.collection(col).doc(id).get();
+    return doc.exists ? parseDoc(schema, doc.data(), `${col}/${id}`) : null;
+  }
+
+  private async readMany<T>(
+    docs: Array<{ id: string; data: () => unknown }>,
+    col: string,
+    schema: z.ZodType<T>,
+  ): Promise<T[]> {
+    const out: T[] = [];
+    for (const doc of docs) {
+      const parsed = parseDoc(schema, doc.data(), `${col}/${doc.id}`);
+      if (parsed) {
+        out.push(parsed);
+      }
+    }
+    return out;
+  }
+
   async createItem(item: ItemRecord): Promise<ItemRecord> {
     await this.ensureSeeded();
     await this.db.collection("items").doc(item.id).set(item);
@@ -73,8 +112,7 @@ export class FirestoreRepository implements LostFoundRepository {
 
   async getItemById(id: string): Promise<ItemRecord | null> {
     await this.ensureSeeded();
-    const doc = await this.db.collection("items").doc(id).get();
-    return doc.exists ? (doc.data() as ItemRecord) : null;
+    return this.readDoc("items", id, ItemRecordSchema);
   }
 
   async updateItem(item: ItemRecord): Promise<ItemRecord> {
@@ -84,13 +122,12 @@ export class FirestoreRepository implements LostFoundRepository {
 
   async listItems(filter?: { type?: ItemType }): Promise<ItemRecord[]> {
     await this.ensureSeeded();
-    const baseQuery = filter?.type
+    const query = filter?.type
       ? this.db.collection("items").where("type", "==", filter.type)
       : this.db.collection("items");
-    const snap = await baseQuery.get();
-    return snap.docs
-      .map((doc) => doc.data() as ItemRecord)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const snap = await query.get();
+    const items = await this.readMany(snap.docs, "items", ItemRecordSchema);
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async createMatch(match: MatchRecord): Promise<MatchRecord> {
@@ -99,8 +136,7 @@ export class FirestoreRepository implements LostFoundRepository {
   }
 
   async getMatchById(id: string): Promise<MatchRecord | null> {
-    const doc = await this.db.collection("matches").doc(id).get();
-    return doc.exists ? (doc.data() as MatchRecord) : null;
+    return this.readDoc("matches", id, MatchRecordSchema);
   }
 
   async updateMatch(match: MatchRecord): Promise<MatchRecord> {
@@ -110,7 +146,8 @@ export class FirestoreRepository implements LostFoundRepository {
 
   async listMatches(): Promise<MatchRecord[]> {
     const snap = await this.db.collection("matches").get();
-    return snap.docs.map((doc) => doc.data() as MatchRecord).sort((a, b) => b.score - a.score);
+    const matches = await this.readMany(snap.docs, "matches", MatchRecordSchema);
+    return matches.sort((a, b) => b.score - a.score);
   }
 
   async listMatchesForItem(itemId: string): Promise<MatchRecord[]> {
@@ -119,9 +156,13 @@ export class FirestoreRepository implements LostFoundRepository {
       this.db.collection("matches").where("foundItemId", "==", itemId).get(),
     ]);
     const map = new Map<string, MatchRecord>();
-    for (const doc of [...lostSnap.docs, ...foundSnap.docs]) {
-      const m = doc.data() as MatchRecord;
-      map.set(m.id, m);
+    const all = await this.readMany(
+      [...lostSnap.docs, ...foundSnap.docs],
+      "matches",
+      MatchRecordSchema,
+    );
+    for (const match of all) {
+      map.set(match.id, match);
     }
     return Array.from(map.values()).sort((a, b) => b.score - a.score);
   }
@@ -132,8 +173,7 @@ export class FirestoreRepository implements LostFoundRepository {
   }
 
   async getVerificationByMatchId(matchId: string): Promise<VerificationSession | null> {
-    const doc = await this.db.collection("verifications").doc(matchId).get();
-    return doc.exists ? (doc.data() as VerificationSession) : null;
+    return this.readDoc("verifications", matchId, VerificationSessionSchema);
   }
 
   async createNotification(notification: NotificationRecord): Promise<NotificationRecord> {
@@ -146,26 +186,20 @@ export class FirestoreRepository implements LostFoundRepository {
       .collection("notifications")
       .where("recipientItemId", "==", itemId)
       .get();
-    return snap.docs
-      .map((doc) => doc.data() as NotificationRecord)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const list = await this.readMany(snap.docs, "notifications", NotificationRecordSchema);
+    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async markNotificationRead(
     notificationId: string,
     itemId: string,
   ): Promise<NotificationRecord | null> {
-    const ref = this.db.collection("notifications").doc(notificationId);
-    const doc = await ref.get();
-    if (!doc.exists) {
-      return null;
-    }
-    const existing = doc.data() as NotificationRecord;
-    if (existing.recipientItemId !== itemId) {
+    const existing = await this.readDoc("notifications", notificationId, NotificationRecordSchema);
+    if (!existing || existing.recipientItemId !== itemId) {
       return null;
     }
     const updated: NotificationRecord = { ...existing, read: true };
-    await ref.set(updated);
+    await this.db.collection("notifications").doc(notificationId).set(updated);
     return updated;
   }
 
@@ -175,17 +209,12 @@ export class FirestoreRepository implements LostFoundRepository {
   }
 
   async getRecoveryByMatchId(matchId: string): Promise<RecoveryRecord | null> {
-    const doc = await this.db.collection("recoveries").doc(matchId).get();
-    return doc.exists ? (doc.data() as RecoveryRecord) : null;
+    return this.readDoc("recoveries", matchId, RecoveryRecordSchema);
   }
 
   async getCachedAttributes(contentHash: string): Promise<ExtractedAttributes | null> {
-    const doc = await this.db.collection("ai_cache").doc(`attr_${contentHash}`).get();
-    if (!doc.exists) {
-      return null;
-    }
-    const data = doc.data() as { attributes?: ExtractedAttributes } | undefined;
-    return data?.attributes ?? null;
+    const doc = await this.readDoc("ai_cache", `attr_${contentHash}`, CachedAttributesDocSchema);
+    return doc?.attributes ?? null;
   }
 
   async setCachedAttributes(contentHash: string, attributes: ExtractedAttributes): Promise<void> {
@@ -197,12 +226,8 @@ export class FirestoreRepository implements LostFoundRepository {
   }
 
   async getCachedEmbedding(contentHash: string): Promise<number[] | null> {
-    const doc = await this.db.collection("ai_cache").doc(`emb_${contentHash}`).get();
-    if (!doc.exists) {
-      return null;
-    }
-    const data = doc.data() as { embedding?: number[] } | undefined;
-    return data?.embedding ?? null;
+    const doc = await this.readDoc("ai_cache", `emb_${contentHash}`, CachedEmbeddingDocSchema);
+    return doc?.embedding ?? null;
   }
 
   async setCachedEmbedding(contentHash: string, embedding: number[]): Promise<void> {

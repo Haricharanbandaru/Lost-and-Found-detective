@@ -13,7 +13,7 @@ export async function compressImageFile(file: File): Promise<string> {
   if (!isSupportedImageMime(file.type)) {
     throw new Error("Please upload a JPEG, PNG, or WebP image.");
   }
-  if (file.size > 10_000_000) {
+  if (file.size > MATCHING_CONFIG.limits.maxSourceImageBytes) {
     throw new Error("Source image must be under 10 MB.");
   }
 
@@ -26,7 +26,7 @@ export async function compressImageFile(file: File): Promise<string> {
       el.src = objectUrl;
     });
 
-    const maxDim = 1024;
+    const maxDim = MATCHING_CONFIG.limits.maxImageDimensionPx;
     const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));

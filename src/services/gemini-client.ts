@@ -1,7 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
+import { MATCHING_CONFIG } from "@/config/matching";
 import { getServerEnv, isGeminiConfigured } from "@/lib/env";
 
-export const GEMINI_TIMEOUT_MS = 8_000;
+export const GEMINI_TIMEOUT_MS = MATCHING_CONFIG.ai.timeoutMs;
 export const GEMINI_INTERACTION_REQUEST_OPTIONS = {
   timeout: GEMINI_TIMEOUT_MS,
   maxRetries: 0,
