@@ -15,6 +15,8 @@ serviceAccountKey.json
 # Test & coverage output
 coverage/
 .vitest/
+playwright-report/
+test-results/
 tsconfig.tsbuildinfo
 
 # Logs & OS files

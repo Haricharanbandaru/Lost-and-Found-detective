@@ -8,7 +8,7 @@ on:
 
 jobs:
   ci:
-    name: Lint, Format, Typecheck, Test & Build
+    name: Lint, Format, Typecheck, Coverage, Build & E2E
     runs-on: ubuntu-latest
 
     steps:
@@ -33,8 +33,14 @@ jobs:
       - name: Run TypeScript type check
         run: npm run typecheck
 
-      - name: Run Vitest suite
-        run: npm test
+      - name: Run Vitest suite with coverage
+        run: npm run test:coverage
 
       - name: Build Next.js production app
         run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E and axe checks
+        run: npm run test:e2e
