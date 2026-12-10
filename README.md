@@ -186,21 +186,83 @@ npm run build
 
 ---
 
-## Setup
+## Installation & Beginner Guide
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Copy `.env.example` to `.env.local` and configure as needed:
-   - **Zero-config demo mode**: Leave `GEMINI_API_KEY` empty and `STORAGE_BACKEND=memory` to run with Bangalore (IISc Bengaluru) seeded data and deterministic rule-based fallbacks.
-   - **With Gemini AI**: Set `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.8-flash`, and `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`.
-   - **With Cloud Firestore**: Set `STORAGE_BACKEND=firestore`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`, and deploy [firestore.rules](firestore.rules).
-   - **Production auth**: Set `AUTH_SECRET` (and optionally `REVIEWER_SECRET` for staff manual-review/handover overrides) to random 32+ character strings.
-3. Start the dev server:
-   ```bash
-   npm run dev
-   ```
+Follow these steps in order to run **Lost & Found Detective** on your computer.
+
+### 1. Prerequisites
+
+- **Node.js 22+ (LTS)** — Download from [nodejs.org](https://nodejs.org/). Verify in your terminal with `node -v`.
+- **Git** — Download from [git-scm.com](https://git-scm.com/). Verify with `git --version`.
+- **Gemini API Key (optional)** — Free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Without a key, the app still works using its built-in rule-based fallback logic.
+
+### 2. Clone the Repository
+
+```bash
+git clone https://github.com/Haricharanbandaru/Lost-and-Found-detective.git
+cd Lost-and-Found-detective
+```
+
+### 3. Install Dependencies
+
+```bash
+npm install
+```
+
+### 4. Configure `.env.local`
+
+Copy the template file [.env.example](.env.example) to `.env.local` (never commit `.env.local` — it is ignored by [.gitignore](.gitignore)):
+
+- **macOS / Linux:**
+  ```bash
+  cp .env.example .env.local
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  Copy-Item .env.example .env.local
+  ```
+
+Open `.env.local` in any text editor and choose your mode:
+
+- **Zero-config demo mode (easiest):** Leave `GEMINI_API_KEY=` blank and keep `STORAGE_BACKEND=memory`. The app starts with IISc Bengaluru seed data and deterministic rule-based fallbacks.
+- **With live Gemini AI:** Paste your key into `GEMINI_API_KEY=...`, keep `GEMINI_EMBEDDING_MODEL=gemini-embedding-2`, and set `GEMINI_MODEL=gemini-3.5-flash-lite` (fast, high Free Tier throughput) or `gemini-3.8-flash`.
+- **With Cloud Firestore (optional):** Set `STORAGE_BACKEND=firestore`, fill in `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`, and deploy [firestore.rules](firestore.rules).
+- **Signing secrets:** Set `AUTH_SECRET` (and optionally `REVIEWER_SECRET` for staff manual-review/handover overrides) to random 32+ character strings before deploying.
+
+### 5. Run the App
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Then open [http://localhost:3000](http://localhost:3000) in your browser. Click **Try demo** for a guided walkthrough, or submit a lost/found report to see the agent run live.
+
+To run the optimized production build locally instead:
+
+```bash
+npm run build
+npm start
+```
+
+### 6. Run Tests & Checks
+
+```bash
+npm test
+npm run lint
+npm run format:check
+npm run typecheck
+npm run build
+```
+
+### 7. Troubleshooting
+
+- **Windows PowerShell says `npm.ps1 cannot be loaded because running scripts is disabled`:** Run `npm.cmd` instead of `npm` (for example, `npm.cmd install` and `npm.cmd run dev`), or use Command Prompt (`cmd.exe`).
+- **Engine or package errors during `npm install` or `npm test`:** Check `node -v`. Packages such as `@google/genai`, `firebase-admin`, and `vitest` require **Node.js 22 or newer**.
+- **Port `3000` is already in use:** Stop the other app using port `3000`, or run `PORT=3001 npm run dev` (macOS/Linux) / `$env:PORT=3001; npm.cmd run dev` (PowerShell).
+- **Gemini API rate limit (`429`) or slow network:** Switch `GEMINI_MODEL=gemini-3.5-flash-lite` in `.env.local`. Each Gemini call also has an 8-second timeout and automatically falls back to rule-based logic so the UI never hangs.
+- **Windows `next build` permissions error:** [package.json](package.json) already configures `next build --webpack`, avoiding Turbopack junction-point permission errors on Windows.
 
 ---
 
