@@ -8,6 +8,7 @@ import type {
   RecoveryRecord,
   WorkflowStatus,
 } from "@/domain/schemas";
+import { MatchScoreRing } from "./MatchScoreRing";
 
 export interface WorkspaceMatchEntry {
   match: MatchRecord;
@@ -416,14 +417,15 @@ export function WorkspacePanel({
                   const { match, counterpartyItem, counterpartyContact, verification, recovery } =
                     entry;
                   const isBusy = busyMatchId === match.id;
+                  const isSolved = verification?.status === "verified";
                   return (
                     <li key={match.id} className="subcard">
                       <div className="row-wrap" style={{ justifyContent: "space-between" }}>
                         <strong>{counterpartyItem?.title ?? "Matched Item"}</strong>
-                        <span className="badge badge-info">
-                          {Math.round(match.score * 100)}% Match
-                        </span>
+                        <span className="badge badge-info">{match.status.replace("_", " ")}</span>
                       </div>
+
+                      <MatchScoreRing score={match.score} reasons={match.breakdown.reasons} />
 
                       <div className="score-grid">
                         <ScoreBar label="Attributes" value={match.breakdown.attributeScore} />
@@ -431,10 +433,6 @@ export function WorkspacePanel({
                         <ScoreBar label="Time" value={match.breakdown.timeScore} />
                         <ScoreBar label="Location" value={match.breakdown.locationScore} />
                       </div>
-
-                      <p className="hint">
-                        <strong>Why matched:</strong> {match.breakdown.reasons.join("; ")}
-                      </p>
 
                       {verification && verification.status === "pending" ? (
                         <form
@@ -498,77 +496,102 @@ export function WorkspacePanel({
                         </div>
                       ) : null}
 
-                      {counterpartyContact ? (
-                        <div style={{ marginTop: "0.75rem" }}>
-                          <p className="badge badge-verified">
-                            Verified — Contact Unlocked: {counterpartyContact}
-                          </p>
-                        </div>
-                      ) : (
+                      {!isSolved ? (
                         <p className="hint" style={{ marginTop: "0.45rem" }}>
-                          Counterparty contact details stay hidden until verified.
+                          Counterparty contact details stay sealed until ownership is verified.
                         </p>
-                      )}
-
-                      {verification?.status === "verified" && !recovery ? (
-                        <div style={{ marginTop: "0.75rem" }}>
-                          <div className="field">
-                            <label htmlFor={`handover-${match.id}`}>Handover Point</label>
-                            <input
-                              id={`handover-${match.id}`}
-                              type="text"
-                              value={handoverPoint}
-                              onChange={(e) => setHandoverPoint(e.target.value)}
-                            />
+                      ) : (
+                        <div className="case-solved-card" aria-label="Case solved summary">
+                          <div className="case-solved-header">
+                            <svg
+                              width="22"
+                              height="22"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="12" r="9" />
+                              <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+                            </svg>
+                            <h4 style={{ margin: 0, fontSize: "1.05rem" }}>
+                              {recovery?.status === "closed"
+                                ? "Case solved — Item Recovered"
+                                : "Case solved — Ownership Verified"}
+                            </h4>
                           </div>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={isBusy}
-                            onClick={() => handleArrangeRecovery(match.id)}
-                          >
-                            Arrange Recovery &amp; Generate Pickup Code
-                          </button>
-                        </div>
-                      ) : null}
 
-                      {recovery ? (
-                        <div style={{ marginTop: "0.75rem" }}>
-                          <p style={{ margin: "0 0 0.35rem" }}>
-                            <strong>Handover Point:</strong> {recovery.handoverPoint}
-                          </p>
-                          <p style={{ margin: "0 0 0.5rem" }}>
-                            <strong>One-Time Pickup Code:</strong>{" "}
-                            <code>{recovery.pickupCode}</code> ({recovery.status})
-                          </p>
-                          {recovery.status === "arranged" && workspace.item.type === "lost" ? (
-                            <p className="hint">
-                              Present this one-time pickup code to the found-item holder or handover
-                              desk to confirm recovery.
+                          {counterpartyContact ? (
+                            <p style={{ margin: "0 0 0.55rem", fontSize: "0.92rem" }}>
+                              <strong>Unlocked Contact:</strong> {counterpartyContact}
                             </p>
                           ) : null}
-                          {recovery.status === "arranged" && workspace.item.type === "found" ? (
-                            <form onSubmit={(e) => handleCloseRecovery(e, match.id)}>
+
+                          {!recovery ? (
+                            <div style={{ marginTop: "0.5rem" }}>
                               <div className="field">
-                                <label htmlFor={`pickup-${match.id}`}>
-                                  Confirm Claimant&apos;s One-Time Pickup Code to Close Case
-                                </label>
+                                <label htmlFor={`handover-${match.id}`}>Handover Point</label>
                                 <input
-                                  id={`pickup-${match.id}`}
+                                  id={`handover-${match.id}`}
                                   type="text"
-                                  required
-                                  value={pickupCodeInput}
-                                  onChange={(e) => setPickupCodeInput(e.target.value)}
-                                  placeholder="e.g., LFD-AB12-CD34"
+                                  value={handoverPoint}
+                                  onChange={(e) => setHandoverPoint(e.target.value)}
                                 />
                               </div>
-                              <button type="submit" className="btn btn-primary" disabled={isBusy}>
-                                Confirm Handover &amp; Close
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={isBusy}
+                                onClick={() => handleArrangeRecovery(match.id)}
+                              >
+                                Arrange Recovery &amp; Generate Pickup Code
                               </button>
-                            </form>
-                          ) : null}
+                            </div>
+                          ) : (
+                            <div>
+                              <p style={{ margin: "0 0 0.4rem", fontSize: "0.92rem" }}>
+                                <strong>Handover Point:</strong> {recovery.handoverPoint}
+                              </p>
+                              <div className="row-wrap" style={{ marginBottom: "0.55rem" }}>
+                                <strong>One-Time Pickup Code:</strong>
+                                <span className="pickup-code-pill">{recovery.pickupCode}</span>
+                                <span className="badge badge-verified">{recovery.status}</span>
+                              </div>
+                              {recovery.status === "arranged" && workspace.item.type === "lost" ? (
+                                <p className="hint">
+                                  Present this one-time pickup code to the found-item holder or
+                                  handover desk to complete recovery.
+                                </p>
+                              ) : null}
+                              {recovery.status === "arranged" && workspace.item.type === "found" ? (
+                                <form onSubmit={(e) => handleCloseRecovery(e, match.id)}>
+                                  <div className="field">
+                                    <label htmlFor={`pickup-${match.id}`}>
+                                      Confirm Claimant&apos;s One-Time Pickup Code to Close Case
+                                    </label>
+                                    <input
+                                      id={`pickup-${match.id}`}
+                                      type="text"
+                                      required
+                                      value={pickupCodeInput}
+                                      onChange={(e) => setPickupCodeInput(e.target.value)}
+                                      placeholder="e.g., LFD-AB12-CD34"
+                                    />
+                                  </div>
+                                  <button
+                                    type="submit"
+                                    className="btn btn-primary"
+                                    disabled={isBusy}
+                                  >
+                                    Confirm Handover &amp; Close
+                                  </button>
+                                </form>
+                              ) : null}
+                            </div>
+                          )}
                         </div>
-                      ) : null}
+                      )}
                     </li>
                   );
                 })}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ItemType, PublicItemView } from "@/domain/schemas";
 import { DemoWalkthrough } from "./DemoWalkthrough";
+import { DetectiveHeroIllustration } from "./DetectiveHeroIllustration";
 import { ItemsFeed } from "./ItemsFeed";
 import { ReportForm, type ReportCreatedPayload } from "./ReportForm";
 import { WorkspacePanel, type WorkspaceData } from "./WorkspacePanel";
@@ -10,22 +11,96 @@ import { WorkspacePanel, type WorkspaceData } from "./WorkspacePanel";
 const STORAGE_KEY_ID = "lfd_active_item_id";
 const STORAGE_KEY_TOKEN = "lfd_active_access_token";
 
-const FLOW_STEPS = [
-  { num: "1", title: "Report", desc: "Upload a photo, description, time & campus spot." },
+function TimelineStepIcon({ step }: { step: "report" | "match" | "verify" | "recover" }) {
+  if (step === "report") {
+    return (
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden="true"
+      >
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+        <rect x="9" y="3" width="6" height="4" rx="1" />
+        <path d="M9 12h6M9 16h4" />
+      </svg>
+    );
+  }
+  if (step === "match") {
+    return (
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden="true"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <path d="M21 21l-4.35-4.35" />
+      </svg>
+    );
+  }
+  if (step === "verify") {
+    return (
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden="true"
+      >
+        <path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l8-8m0 0h-3m3 0v3" />
+    </svg>
+  );
+}
+
+const TIMELINE_STEPS = [
   {
-    num: "2",
-    title: "AI match",
-    desc: "Gemini extracts traits and scores embeddings, time & distance.",
+    key: "report" as const,
+    num: "Step 1",
+    title: "Report",
+    desc: "Log photo, description, timestamp & campus spot.",
   },
   {
-    num: "3",
+    key: "match" as const,
+    num: "Step 2",
+    title: "AI match",
+    desc: "Gemini scores attributes, embeddings, time & distance.",
+  },
+  {
+    key: "verify" as const,
+    num: "Step 3",
     title: "Verify",
     desc: "Private questions prove ownership before contacts unlock.",
   },
   {
-    num: "4",
+    key: "recover" as const,
+    num: "Step 4",
     title: "Recover",
-    desc: "Meet at a safe handover desk with a one-time pickup code.",
+    desc: "Coordinate handover with a one-time pickup code.",
   },
 ] as const;
 
@@ -154,19 +229,20 @@ export function DetectiveDashboard({ initialItems }: DetectiveDashboardProps) {
     <>
       <header className="site-header">
         <div className="site-header-inner">
-          <span className="brand-mark">
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" />
-            </svg>
+          <span className="brand-mark font-display">
+            <span className="brand-badge" aria-hidden="true">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+            </span>
             Lost &amp; Found Detective
           </span>
           <nav aria-label="Quick sections" className="row-wrap">
@@ -177,7 +253,7 @@ export function DetectiveDashboard({ initialItems }: DetectiveDashboardProps) {
               Case Workspace
             </a>
             <a href="#public-feed-heading" className="btn btn-secondary btn-sm">
-              Public Board
+              Case Files
             </a>
           </nav>
         </div>
@@ -185,49 +261,59 @@ export function DetectiveDashboard({ initialItems }: DetectiveDashboardProps) {
 
       <main id="main-content" className="container">
         <section aria-labelledby="hero-heading" className="hero">
-          <h1 id="hero-heading">Find what matters, verify privately, recover safely.</h1>
-          <p className="hero-subtitle">
-            AI-powered lost and found matching using photos, descriptions, timestamps, and campus
-            locations.
-          </p>
-          <div className="hero-actions">
-            <button
-              type="button"
-              className="btn btn-hero-lost"
-              onClick={() => startReportFlow("lost")}
-            >
-              I lost something
-            </button>
-            <button
-              type="button"
-              className="btn btn-hero-found"
-              onClick={() => startReportFlow("found")}
-            >
-              I found something
-            </button>
-            <button
-              type="button"
-              className="btn btn-hero-demo"
-              aria-expanded={demoOpen}
-              onClick={() => setDemoOpen((prev) => !prev)}
-            >
-              Try demo
-            </button>
+          <div>
+            <span className="hero-eyebrow">Campus Case-File AI Investigator</span>
+            <h1 id="hero-heading">Every lost item leaves a clue. Let the detective connect it.</h1>
+            <p className="hero-subtitle">
+              AI-powered lost and found matching using photos, descriptions, timestamps, and
+              locations with private ownership verification.
+            </p>
+            <div className="hero-actions">
+              <button
+                type="button"
+                className="btn btn-hero-lost"
+                onClick={() => startReportFlow("lost")}
+              >
+                I lost something
+              </button>
+              <button
+                type="button"
+                className="btn btn-hero-found"
+                onClick={() => startReportFlow("found")}
+              >
+                I found something
+              </button>
+              <button
+                type="button"
+                className="btn btn-hero-demo"
+                aria-expanded={demoOpen}
+                onClick={() => setDemoOpen((prev) => !prev)}
+              >
+                Try demo
+              </button>
+            </div>
+          </div>
+
+          <div className="hero-illustration-wrap">
+            <DetectiveHeroIllustration />
           </div>
         </section>
 
-        <section aria-label="How it works" className="flow-grid">
-          {FLOW_STEPS.map((step) => (
-            <div key={step.num} className="flow-card">
-              <span className="flow-icon" aria-hidden="true">
-                {step.num}
-              </span>
-              <div>
-                <strong style={{ display: "block" }}>{step.title}</strong>
-                <p className="hint">{step.desc}</p>
-              </div>
-            </div>
-          ))}
+        <section aria-label="How it works">
+          <ol className="timeline">
+            {TIMELINE_STEPS.map((step) => (
+              <li key={step.key} className="timeline-step">
+                <span className="timeline-node" aria-hidden="true">
+                  <TimelineStepIcon step={step.key} />
+                </span>
+                <div>
+                  <span className="timeline-step-label">{step.num}</span>
+                  <strong style={{ display: "block" }}>{step.title}</strong>
+                  <p className="hint">{step.desc}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <DemoWalkthrough open={demoOpen} onClose={() => setDemoOpen(false)} />
