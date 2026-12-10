@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { toPublicItem, type ItemRecord, type MatchRecord } from "@/domain/schemas";
 import {
+  enforceRateLimit,
   formatPublicRecoveryView,
   formatPublicVerificationView,
   handleApiError,
@@ -49,6 +50,10 @@ async function loadMatchDetailsResponse(
 }
 
 export async function GET(request: Request, context: RouteContext) {
+  const rateLimited = enforceRateLimit(request.headers, "matches:get", 60, 60_000);
+  if (rateLimited) {
+    return rateLimited;
+  }
   try {
     const { id } = await context.params;
     const repo = getRepository();

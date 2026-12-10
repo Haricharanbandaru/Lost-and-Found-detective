@@ -8,11 +8,16 @@ import {
   type ItemRecord,
   type ItemType,
 } from "@/domain/schemas";
+import { MATCHING_CONFIG } from "@/config/matching";
 import { enforceRateLimit, handleApiError, readJsonBody } from "@/lib/api-helpers";
 import { createAccessToken } from "@/lib/auth-token";
 import { getRepository } from "@/storage";
 
 export async function GET(request: Request) {
+  const rateLimited = enforceRateLimit(request.headers, "items:list", 60, 60_000);
+  if (rateLimited) {
+    return rateLimited;
+  }
   try {
     const url = new URL(request.url);
     const typeParam = url.searchParams.get("type");
@@ -24,7 +29,7 @@ export async function GET(request: Request) {
       items: items.map(toPublicItem),
     });
   } catch (error) {
-    return handleApiError(error, 500);
+    return handleApiError(error, 500, "items:list");
   }
 }
 
@@ -35,7 +40,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await readJsonBody(request);
+    const body = await readJsonBody(request, MATCHING_CONFIG.limits.maxItemBodyBytes);
     const parsed = CreateItemInputSchema.parse(body);
     const repo = getRepository();
     const now = new Date().toISOString();
@@ -84,6 +89,6 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
-    return handleApiError(error, 400);
+    return handleApiError(error, 500, "items:create");
   }
 }

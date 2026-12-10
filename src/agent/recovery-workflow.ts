@@ -1,9 +1,29 @@
 import crypto from "node:crypto";
 import { MATCHING_CONFIG } from "@/config/matching";
-import type { MatchRecord, RecoveryRecord } from "@/domain/schemas";
+import type { ItemRecord, MatchRecord, RecoveryRecord } from "@/domain/schemas";
+import { ApiHttpError } from "@/lib/api-errors";
 import { notifyBothMatchParties } from "@/services/notification-service";
 import type { LostFoundRepository } from "@/storage/repository";
 import { transitionItemStatus, transitionMatchStatus } from "./state-machine";
+
+async function transitionItemsToArranged(
+  itemIds: string[],
+  handoverPoint: string,
+  repo: LostFoundRepository,
+): Promise<void> {
+  for (const id of itemIds) {
+    const item = await repo.getItemById(id);
+    if (item && (item.status === "verified" || item.status === "notified")) {
+      await repo.updateItem(
+        transitionItemStatus(item, "recovery_arranged", {
+          actor: "user",
+          action: "arrange_recovery",
+          detail: `Handover scheduled at ${handoverPoint}.`,
+        }),
+      );
+    }
+  }
+}
 
 export async function arrangeMatchRecovery(
   matchId: string,
@@ -15,10 +35,15 @@ export async function arrangeMatchRecovery(
     repo.getVerificationByMatchId(matchId),
   ]);
   if (!match) {
-    throw new Error("Match record not found.");
+    throw new ApiHttpError(404, "Match record not found.");
   }
   if (!session || session.status !== "verified") {
-    throw new Error("Recovery cannot be arranged before ownership is verified.");
+    throw new ApiHttpError(409, "Recovery cannot be arranged before ownership is verified.");
+  }
+
+  const existingRecovery = await repo.getRecoveryByMatchId(matchId);
+  if (existingRecovery) {
+    return { match, recovery: existingRecovery };
   }
 
   const updatedMatch = transitionMatchStatus(match, "recovery_arranged");
@@ -36,19 +61,7 @@ export async function arrangeMatchRecovery(
     closedAt: null,
   };
   await repo.saveRecovery(recovery);
-
-  for (const id of [match.lostItemId, match.foundItemId]) {
-    const item = await repo.getItemById(id);
-    if (item && (item.status === "verified" || item.status === "notified")) {
-      await repo.updateItem(
-        transitionItemStatus(item, "recovery_arranged", {
-          actor: "user",
-          action: "arrange_recovery",
-          detail: `Handover scheduled at ${handoverPoint}.`,
-        }),
-      );
-    }
-  }
+  await transitionItemsToArranged([match.lostItemId, match.foundItemId], handoverPoint, repo);
 
   await notifyBothMatchParties(repo, {
     lostItemId: match.lostItemId,
@@ -63,57 +76,45 @@ export async function arrangeMatchRecovery(
   return { match: updatedMatch, recovery };
 }
 
+function assertPickupCodeMatches(providedCode: string, expectedCode: string): void {
+  const providedBuf = Buffer.from(providedCode.trim().toUpperCase(), "utf8");
+  const expectedBuf = Buffer.from(expectedCode.toUpperCase(), "utf8");
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    throw new ApiHttpError(400, "Invalid one-time pickup code.");
+  }
+}
+
 export async function closeMatchRecovery(
   matchId: string,
   pickupCode: string,
   repo: LostFoundRepository,
 ): Promise<{ match: MatchRecord; recovery: RecoveryRecord }> {
-  const [match, recovery] = await Promise.all([
-    repo.getMatchById(matchId),
-    repo.getRecoveryByMatchId(matchId),
-  ]);
-  if (!match) {
-    throw new Error("Match record not found.");
-  }
-  if (!recovery || recovery.status !== "arranged") {
-    throw new Error("No active recovery arrangement found for this match.");
-  }
-
-  const providedBuf = Buffer.from(pickupCode.trim().toUpperCase(), "utf8");
-  const expectedBuf = Buffer.from(recovery.pickupCode.toUpperCase(), "utf8");
-  if (
-    providedBuf.length !== expectedBuf.length ||
-    !crypto.timingSafeEqual(providedBuf, expectedBuf)
-  ) {
-    throw new Error("Invalid one-time pickup code.");
-  }
-
-  const updatedMatch = transitionMatchStatus(match, "closed");
-  await repo.updateMatch(updatedMatch);
-
-  const closedRecovery: RecoveryRecord = {
-    ...recovery,
-    status: "closed",
-    closedAt: new Date().toISOString(),
-  };
-  await repo.saveRecovery(closedRecovery);
-
-  for (const id of [match.lostItemId, match.foundItemId]) {
-    const item = await repo.getItemById(id);
-    if (item && item.status === "recovery_arranged") {
-      await repo.updateItem(
+  const result = await repo.closeRecoveryTransaction(matchId, (ctx) => {
+    assertPickupCodeMatches(pickupCode, ctx.recovery.pickupCode);
+    const updatedMatch = transitionMatchStatus(ctx.match, "closed");
+    const closedRecovery: RecoveryRecord = {
+      ...ctx.recovery,
+      status: "closed",
+      closedAt: new Date().toISOString(),
+    };
+    const items = [ctx.lostItem, ctx.foundItem]
+      .filter((item): item is ItemRecord => item !== null && item.status === "recovery_arranged")
+      .map((item) =>
         transitionItemStatus(item, "closed", {
           actor: "user",
           action: "close_recovery",
           detail: "One-time pickup code verified; item returned and case closed.",
         }),
       );
-    }
-  }
+    return { match: updatedMatch, recovery: closedRecovery, items };
+  });
 
   await notifyBothMatchParties(repo, {
-    lostItemId: match.lostItemId,
-    foundItemId: match.foundItemId,
+    lostItemId: result.match.lostItemId,
+    foundItemId: result.match.foundItemId,
     matchId,
     lostTitle: "Case Closed — Item Recovered",
     lostMessage: "Pickup code confirmed. Your Lost & Found case is now closed.",
@@ -121,5 +122,5 @@ export async function closeMatchRecovery(
     foundMessage: "Pickup code confirmed. Thank you for helping return the lost item!",
   });
 
-  return { match: updatedMatch, recovery: closedRecovery };
+  return result;
 }

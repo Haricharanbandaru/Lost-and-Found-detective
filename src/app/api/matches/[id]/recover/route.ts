@@ -75,6 +75,6 @@ export async function POST(request: Request, context: RouteContext) {
     const result = await closeMatchRecovery(id, parsed.pickupCode, repo);
     return NextResponse.json(result);
   } catch (error) {
-    return handleApiError(error, 400, "matches:recover");
+    return handleApiError(error, 500, "matches:recover");
   }
 }

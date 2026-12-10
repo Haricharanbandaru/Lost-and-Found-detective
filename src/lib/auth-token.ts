@@ -24,6 +24,12 @@ function resolveSigningSecret(explicitSecret?: string): string {
   if (envSecret.length >= 16) {
     return envSecret;
   }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error("AUTH_SECRET (at least 16 characters) is required in production.");
+  }
   return fallbackEphemeralSecret;
 }
 

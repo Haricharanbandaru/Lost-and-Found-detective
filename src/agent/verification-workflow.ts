@@ -1,25 +1,25 @@
 import type {
+  ItemRecord,
   MatchRecord,
   VerificationAnswerSubmission,
   VerificationOutcome,
   VerificationSession,
 } from "@/domain/schemas";
+import { ApiHttpError } from "@/lib/api-errors";
 import type { GeminiClientLike } from "@/services/gemini-client";
 import { notifyBothMatchParties } from "@/services/notification-service";
 import { gradeVerificationAnswers } from "@/services/verification-service";
 import type { LostFoundRepository } from "@/storage/repository";
 import { transitionItemStatus, transitionMatchStatus } from "./state-machine";
 
-async function advanceItemAfterVerification(
-  repo: LostFoundRepository,
-  itemId: string,
+function advanceItemStatusInMemory(
+  item: ItemRecord | null,
   targetStatus: "verified" | "rejected" | "manual_review",
   rationale: string,
   score: number,
-): Promise<void> {
-  const item = await repo.getItemById(itemId);
+): ItemRecord | null {
   if (!item || item.status !== "verifying") {
-    return;
+    return null;
   }
   let next = transitionItemStatus(item, targetStatus, {
     actor: "system",
@@ -36,7 +36,7 @@ async function advanceItemAfterVerification(
           : "Verification failed after max attempts; claimant notified.",
     });
   }
-  await repo.updateItem(next);
+  return next;
 }
 
 function getVerificationNotificationText(targetStatus: "verified" | "rejected" | "manual_review") {
@@ -59,35 +59,34 @@ function getVerificationNotificationText(targetStatus: "verified" | "rejected" |
   };
 }
 
-async function finalizeVerificationMatch(
-  match: MatchRecord,
-  targetStatus: Exclude<VerificationOutcome, "retry">,
-  rationale: string,
-  score: number,
-  repo: LostFoundRepository,
-): Promise<MatchRecord> {
-  let updatedMatch = transitionMatchStatus(match, targetStatus);
-  await Promise.all([
-    advanceItemAfterVerification(repo, match.lostItemId, targetStatus, rationale, score),
-    advanceItemAfterVerification(repo, match.foundItemId, targetStatus, rationale, score),
-  ]);
-
+function buildFinalizedVerificationUpdates(
+  ctx: {
+    match: MatchRecord;
+    session: VerificationSession;
+    lostItem: ItemRecord | null;
+    foundItem: ItemRecord | null;
+  },
+  graded: { outcome: VerificationOutcome; score: number; rationale: string },
+) {
+  const updatedSession: VerificationSession = {
+    ...ctx.session,
+    status: graded.outcome === "retry" ? "pending" : graded.outcome,
+    lastScore: graded.score,
+    lastRationale: graded.rationale,
+    updatedAt: new Date().toISOString(),
+  };
+  if (graded.outcome === "retry") {
+    return { session: updatedSession };
+  }
+  const targetStatus = graded.outcome;
+  let updatedMatch = transitionMatchStatus(ctx.match, targetStatus);
   if (targetStatus === "verified" || targetStatus === "rejected") {
     updatedMatch = transitionMatchStatus(updatedMatch, "notified");
   }
-  await repo.updateMatch(updatedMatch);
-
-  const note = getVerificationNotificationText(targetStatus);
-  await notifyBothMatchParties(repo, {
-    lostItemId: match.lostItemId,
-    foundItemId: match.foundItemId,
-    matchId: match.id,
-    lostTitle: note.title,
-    lostMessage: note.message,
-    foundTitle: note.title,
-    foundMessage: note.message,
-  });
-  return updatedMatch;
+  const items = [ctx.lostItem, ctx.foundItem]
+    .map((item) => advanceItemStatusInMemory(item, targetStatus, graded.rationale, graded.score))
+    .filter((item): item is ItemRecord => item !== null);
+  return { session: updatedSession, match: updatedMatch, items };
 }
 
 export async function submitVerificationAndAdvance(
@@ -100,46 +99,29 @@ export async function submitVerificationAndAdvance(
   session: VerificationSession;
   outcome: VerificationOutcome;
 }> {
-  const [match, session] = await Promise.all([
-    repo.getMatchById(matchId),
-    repo.getVerificationByMatchId(matchId),
-  ]);
-  if (!match) {
-    throw new Error("Match record not found.");
-  }
-  if (!session) {
-    throw new Error("Verification session not found.");
-  }
-  if (session.status !== "pending") {
-    throw new Error(`Verification session is already finalized (${session.status}).`);
-  }
-  if (session.attempts >= session.maxAttempts) {
-    throw new Error("Maximum verification attempts reached.");
-  }
+  const reserved = await repo.reserveVerificationAttempt(matchId);
+  const graded = await gradeVerificationAnswers(reserved.session, submissions, clientOverride, {
+    attemptNumber: reserved.session.attempts,
+  });
 
-  const graded = await gradeVerificationAnswers(session, submissions, clientOverride);
-  const updatedSession: VerificationSession = {
-    ...session,
-    attempts: graded.nextAttempts,
-    status: graded.outcome === "retry" ? "pending" : graded.outcome,
-    lastScore: graded.score,
-    lastRationale: graded.rationale,
-    updatedAt: new Date().toISOString(),
-  };
-  await repo.saveVerification(updatedSession);
-
-  if (graded.outcome === "retry") {
-    return { match, session: updatedSession, outcome: "retry" };
-  }
-
-  const updatedMatch = await finalizeVerificationMatch(
-    match,
-    graded.outcome,
-    graded.rationale,
-    graded.score,
-    repo,
+  const finalized = await repo.finalizeVerificationAttempt(matchId, (ctx) =>
+    buildFinalizedVerificationUpdates(ctx, graded),
   );
-  return { match: updatedMatch, session: updatedSession, outcome: graded.outcome };
+
+  if (graded.outcome !== "retry") {
+    const note = getVerificationNotificationText(graded.outcome);
+    await notifyBothMatchParties(repo, {
+      lostItemId: finalized.match.lostItemId,
+      foundItemId: finalized.match.foundItemId,
+      matchId,
+      lostTitle: note.title,
+      lostMessage: note.message,
+      foundTitle: note.title,
+      foundMessage: note.message,
+    });
+  }
+
+  return { match: finalized.match, session: finalized.session, outcome: graded.outcome };
 }
 
 export async function resolveManualReview(
@@ -149,7 +131,7 @@ export async function resolveManualReview(
 ): Promise<MatchRecord> {
   const match = await repo.getMatchById(matchId);
   if (!match || match.status !== "manual_review") {
-    throw new Error("Match is not awaiting manual review.");
+    throw new ApiHttpError(409, "Match is not awaiting manual review.");
   }
   const session = await repo.getVerificationByMatchId(matchId);
   if (session) {

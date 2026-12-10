@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { toPublicItem, type MatchRecord } from "@/domain/schemas";
 import {
+  enforceRateLimit,
   formatPublicRecoveryView,
   formatPublicVerificationView,
   handleApiError,
@@ -34,6 +35,10 @@ async function buildWorkspaceMatchEntry(
 }
 
 export async function GET(request: Request, context: RouteContext) {
+  const rateLimited = enforceRateLimit(request.headers, "items:workspace", 60, 60_000);
+  if (rateLimited) {
+    return rateLimited;
+  }
   try {
     const { id } = await context.params;
     const auth = authorizeItemAccess(request.headers, [id]);

@@ -1,5 +1,4 @@
-import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import type { Firestore } from "firebase-admin/firestore";
 import { z } from "zod";
 import {
   ExtractedAttributesSchema,
@@ -16,50 +15,21 @@ import {
   type RecoveryRecord,
   type VerificationSession,
 } from "@/domain/schemas";
-import { getServerEnv } from "@/lib/env";
-import { logSafeWarn } from "@/lib/logger";
-import type { LostFoundRepository } from "./repository";
+import { getFirestoreClient, parseFirestoreDoc } from "./firestore-client";
+import {
+  runCloseRecoveryTransaction,
+  runFinalizeVerificationAttempt,
+  runReserveVerificationAttempt,
+} from "./firestore-transactions";
+import type {
+  LostFoundRepository,
+  RecoveryTransactionContext,
+  VerificationTransactionContext,
+} from "./repository";
 import { createSeedItems } from "./seed";
 
 const CachedAttributesDocSchema = z.object({ attributes: ExtractedAttributesSchema });
 const CachedEmbeddingDocSchema = z.object({ embedding: z.array(z.number()) });
-
-let cachedDb: Firestore | null = null;
-
-function getFirestoreClient(): Firestore {
-  if (cachedDb) {
-    return cachedDb;
-  }
-  const env = getServerEnv();
-  const privateKey = env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n");
-  const existingApp = getApps().find((app) => app.name === "lost-found-detective");
-  const app: App =
-    existingApp ??
-    initializeApp(
-      {
-        credential: cert({
-          projectId: env.FIREBASE_PROJECT_ID,
-          clientEmail: env.FIREBASE_CLIENT_EMAIL,
-          privateKey,
-        }),
-      },
-      "lost-found-detective",
-    );
-
-  const db = getFirestore(app, env.FIRESTORE_DATABASE_ID);
-  db.settings({ ignoreUndefinedProperties: true });
-  cachedDb = db;
-  return db;
-}
-
-function parseDoc<T>(schema: z.ZodType<T>, raw: unknown, context: string): T | null {
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    logSafeWarn("firestore", `Invalid document skipped in ${context}.`);
-    return null;
-  }
-  return parsed.data;
-}
 
 export class FirestoreRepository implements LostFoundRepository {
   private seedChecked = false;
@@ -86,7 +56,7 @@ export class FirestoreRepository implements LostFoundRepository {
 
   private async readDoc<T>(col: string, id: string, schema: z.ZodType<T>): Promise<T | null> {
     const doc = await this.db.collection(col).doc(id).get();
-    return doc.exists ? parseDoc(schema, doc.data(), `${col}/${id}`) : null;
+    return doc.exists ? parseFirestoreDoc(schema, doc.data(), `${col}/${id}`) : null;
   }
 
   private async readMany<T>(
@@ -96,7 +66,7 @@ export class FirestoreRepository implements LostFoundRepository {
   ): Promise<T[]> {
     const out: T[] = [];
     for (const doc of docs) {
-      const parsed = parseDoc(schema, doc.data(), `${col}/${doc.id}`);
+      const parsed = parseFirestoreDoc(schema, doc.data(), `${col}/${doc.id}`);
       if (parsed) {
         out.push(parsed);
       }
@@ -176,6 +146,21 @@ export class FirestoreRepository implements LostFoundRepository {
     return this.readDoc("verifications", matchId, VerificationSessionSchema);
   }
 
+  async reserveVerificationAttempt(matchId: string) {
+    return runReserveVerificationAttempt(this.db, matchId);
+  }
+
+  async finalizeVerificationAttempt(
+    matchId: string,
+    updater: (ctx: VerificationTransactionContext) => {
+      session: VerificationSession;
+      match?: MatchRecord;
+      items?: ItemRecord[];
+    },
+  ) {
+    return runFinalizeVerificationAttempt(this.db, matchId, updater);
+  }
+
   async createNotification(notification: NotificationRecord): Promise<NotificationRecord> {
     await this.db.collection("notifications").doc(notification.id).set(notification);
     return notification;
@@ -210,6 +195,17 @@ export class FirestoreRepository implements LostFoundRepository {
 
   async getRecoveryByMatchId(matchId: string): Promise<RecoveryRecord | null> {
     return this.readDoc("recoveries", matchId, RecoveryRecordSchema);
+  }
+
+  async closeRecoveryTransaction(
+    matchId: string,
+    updater: (ctx: RecoveryTransactionContext) => {
+      match: MatchRecord;
+      recovery: RecoveryRecord;
+      items: ItemRecord[];
+    },
+  ) {
+    return runCloseRecoveryTransaction(this.db, matchId, updater);
   }
 
   async getCachedAttributes(contentHash: string): Promise<ExtractedAttributes | null> {

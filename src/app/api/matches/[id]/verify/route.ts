@@ -64,6 +64,6 @@ export async function POST(request: Request, context: RouteContext) {
       contactUnlocked: result.outcome === "verified",
     });
   } catch (error) {
-    return handleApiError(error, 400, "matches:verify");
+    return handleApiError(error, 500, "matches:verify");
   }
 }

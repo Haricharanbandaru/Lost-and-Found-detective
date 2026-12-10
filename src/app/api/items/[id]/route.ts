@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { toPublicItem } from "@/domain/schemas";
-import { handleApiError } from "@/lib/api-helpers";
+import { enforceRateLimit, handleApiError } from "@/lib/api-helpers";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
+  const rateLimited = enforceRateLimit(request.headers, "items:get", 60, 60_000);
+  if (rateLimited) {
+    return rateLimited;
+  }
   try {
     const { id } = await context.params;
     const repo = getRepository();
@@ -19,6 +23,6 @@ export async function GET(_request: Request, context: RouteContext) {
       matches,
     });
   } catch (error) {
-    return handleApiError(error, 500);
+    return handleApiError(error, 500, "items:get");
   }
 }

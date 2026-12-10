@@ -44,11 +44,12 @@ export function isGeminiConfigured(env: ServerEnv = getServerEnv()): boolean {
   return env.GEMINI_API_KEY.length > 0;
 }
 
+export const DEFAULT_FIREBASE_PROJECT_ID = "lost-found-detective-879e7";
+
 export function isFirestoreConfigured(env: ServerEnv = getServerEnv()): boolean {
-  return (
-    env.STORAGE_BACKEND === "firestore" &&
-    env.FIREBASE_PROJECT_ID.length > 0 &&
-    env.FIREBASE_CLIENT_EMAIL.length > 0 &&
-    env.FIREBASE_PRIVATE_KEY.length > 0
-  );
+  return env.STORAGE_BACKEND === "firestore";
+}
+
+export function resolveFirebaseProjectId(env: ServerEnv = getServerEnv()): string {
+  return env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID;
 }

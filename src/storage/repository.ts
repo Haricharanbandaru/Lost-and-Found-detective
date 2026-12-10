@@ -8,6 +8,20 @@ import type {
   VerificationSession,
 } from "@/domain/schemas";
 
+export interface VerificationTransactionContext {
+  match: MatchRecord;
+  session: VerificationSession;
+  lostItem: ItemRecord | null;
+  foundItem: ItemRecord | null;
+}
+
+export interface RecoveryTransactionContext {
+  match: MatchRecord;
+  recovery: RecoveryRecord;
+  lostItem: ItemRecord | null;
+  foundItem: ItemRecord | null;
+}
+
 export interface LostFoundRepository {
   createItem(item: ItemRecord): Promise<ItemRecord>;
   getItemById(id: string): Promise<ItemRecord | null>;
@@ -22,6 +36,17 @@ export interface LostFoundRepository {
 
   saveVerification(session: VerificationSession): Promise<VerificationSession>;
   getVerificationByMatchId(matchId: string): Promise<VerificationSession | null>;
+  reserveVerificationAttempt(
+    matchId: string,
+  ): Promise<{ match: MatchRecord; session: VerificationSession }>;
+  finalizeVerificationAttempt(
+    matchId: string,
+    updater: (ctx: VerificationTransactionContext) => {
+      session: VerificationSession;
+      match?: MatchRecord;
+      items?: ItemRecord[];
+    },
+  ): Promise<{ match: MatchRecord; session: VerificationSession }>;
 
   createNotification(notification: NotificationRecord): Promise<NotificationRecord>;
   listNotificationsForItem(itemId: string): Promise<NotificationRecord[]>;
@@ -29,6 +54,14 @@ export interface LostFoundRepository {
 
   saveRecovery(recovery: RecoveryRecord): Promise<RecoveryRecord>;
   getRecoveryByMatchId(matchId: string): Promise<RecoveryRecord | null>;
+  closeRecoveryTransaction(
+    matchId: string,
+    updater: (ctx: RecoveryTransactionContext) => {
+      match: MatchRecord;
+      recovery: RecoveryRecord;
+      items: ItemRecord[];
+    },
+  ): Promise<{ match: MatchRecord; recovery: RecoveryRecord }>;
 
   getCachedAttributes(contentHash: string): Promise<ExtractedAttributes | null>;
   setCachedAttributes(contentHash: string, attributes: ExtractedAttributes): Promise<void>;

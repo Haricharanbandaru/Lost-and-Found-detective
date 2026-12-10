@@ -204,13 +204,14 @@ export async function gradeVerificationAnswers(
   session: VerificationSession,
   submissions: VerificationAnswerSubmission[],
   clientOverride?: GeminiClientLike | null,
+  options?: { attemptNumber?: number },
 ): Promise<{
   outcome: VerificationOutcome;
   score: number;
   rationale: string;
   nextAttempts: number;
 }> {
-  const nextAttempts = session.attempts + 1;
+  const nextAttempts = options?.attemptNumber ?? session.attempts + 1;
   const grading = await gradeWithGeminiOrFallback(session, submissions, clientOverride);
   return {
     outcome: resolveOutcome(grading, nextAttempts, session.maxAttempts),

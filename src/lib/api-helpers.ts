@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { MATCHING_CONFIG } from "@/config/matching";
 import {
   toPublicVerificationQuestions,
   type MatchRecord,
   type RecoveryRecord,
   type VerificationSession,
 } from "@/domain/schemas";
+import type { LostFoundRepository } from "@/storage/repository";
+import { ApiHttpError } from "./api-errors";
 import { authorizeItemAccess, authorizeReviewerSecret } from "./auth-token";
 import { logSafeError } from "./logger";
 import { checkRateLimit, getClientRateLimitKey } from "./rate-limit";
-import { toSafeErrorMessage } from "./sanitize";
-import type { LostFoundRepository } from "@/storage/repository";
 
 export function enforceRateLimit(
   headers: Headers,
@@ -29,15 +30,34 @@ export function enforceRateLimit(
   return null;
 }
 
-export async function readJsonBody(request: Request): Promise<unknown> {
+export async function readJsonBody(
+  request: Request,
+  maxBytes: number = MATCHING_CONFIG.limits.maxJsonBodyBytes,
+): Promise<unknown> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength && Number(contentLength) > maxBytes) {
+    throw new ApiHttpError(413, "Request body exceeds maximum allowed size.");
+  }
+
+  let rawText: string;
   try {
-    return (await request.json()) as unknown;
+    rawText = await request.text();
   } catch {
-    throw new Error("Invalid JSON request body.");
+    throw new ApiHttpError(400, "Unable to read request body.");
+  }
+
+  if (Buffer.byteLength(rawText, "utf8") > maxBytes) {
+    throw new ApiHttpError(413, "Request body exceeds maximum allowed size.");
+  }
+
+  try {
+    return JSON.parse(rawText) as unknown;
+  } catch {
+    throw new ApiHttpError(400, "Invalid JSON request body.");
   }
 }
 
-export function handleApiError(error: unknown, fallbackStatus = 400, scope = "api"): NextResponse {
+export function handleApiError(error: unknown, fallbackStatus = 500, scope = "api"): NextResponse {
   if (error instanceof ZodError) {
     return NextResponse.json(
       {
@@ -50,9 +70,13 @@ export function handleApiError(error: unknown, fallbackStatus = 400, scope = "ap
       { status: 400 },
     );
   }
+  if (error instanceof ApiHttpError) {
+    return NextResponse.json({ error: error.publicMessage }, { status: error.status });
+  }
   logSafeError(scope, error);
-  const message = toSafeErrorMessage(error, "Unable to process request.");
-  return NextResponse.json({ error: message }, { status: fallbackStatus });
+  const safeMessage =
+    fallbackStatus >= 500 ? "Internal server error." : "Unable to process request.";
+  return NextResponse.json({ error: safeMessage }, { status: fallbackStatus });
 }
 
 export async function loadMatchOrError(

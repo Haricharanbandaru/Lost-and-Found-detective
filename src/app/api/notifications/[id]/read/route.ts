@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api-helpers";
+import { enforceRateLimit, handleApiError } from "@/lib/api-helpers";
 import { extractBearerOrHeaderToken, verifyAccessToken } from "@/lib/auth-token";
 import { getRepository } from "@/storage";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, context: RouteContext) {
+  const rateLimited = enforceRateLimit(request.headers, "notifications:read", 40, 60_000);
+  if (rateLimited) {
+    return rateLimited;
+  }
   try {
     const token = extractBearerOrHeaderToken(request.headers);
     if (!token) {
@@ -27,6 +31,6 @@ export async function POST(request: Request, context: RouteContext) {
     }
     return NextResponse.json({ notification: updated });
   } catch (error) {
-    return handleApiError(error, 500);
+    return handleApiError(error, 500, "notifications:read");
   }
 }

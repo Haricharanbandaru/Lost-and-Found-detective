@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
+import { headers } from "next/headers";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -22,11 +23,12 @@ export const metadata: Metadata = {
     "AI-powered Lost & Found platform that matches items, verifies ownership privately, and coordinates recovery.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  await headers();
   return (
     <html lang="en" className={`${fraunces.variable} ${plusJakarta.variable}`}>
       <body>

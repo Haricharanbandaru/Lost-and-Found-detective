@@ -44,6 +44,6 @@ export async function POST(request: Request, context: RouteContext) {
     const updatedMatch = await resolveManualReview(id, parsed.decision, repo);
     return NextResponse.json({ match: updatedMatch });
   } catch (error) {
-    return handleApiError(error, 400, "matches:review");
+    return handleApiError(error, 500, "matches:review");
   }
 }
