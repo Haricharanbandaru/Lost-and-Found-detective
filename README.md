@@ -15,6 +15,24 @@ An AI-powered Lost & Found platform built with Next.js (App Router), TypeScript 
 
 ---
 
+## Screenshots & Demo
+
+All screenshots and walkthrough frames below use synthetic demo data only (`0.73 MB` total across all 4 files).
+
+### Interactive "Try demo" Walkthrough
+
+![Animated walkthrough of the Lost & Found Detective Guided Judge Demo showing synthetic Steps 1 through 4: Report, AI Match, Private Verification, and One-Time Pickup Code](docs/screenshots/try-demo.gif)
+
+### Application Views
+
+![Hero banner with I lost something, I found something, and Try demo buttons above the 4-step workflow and grouped Lost or Found report form](docs/screenshots/01-hero-and-report.png)
+
+![Public Lost & Found Board displaying a 3-column responsive grid of IISc Bengaluru campus items with category icons, Lost and Found badges, and no private details](docs/screenshots/02-public-board.png)
+
+![Case Workspace opened automatically after submitting a synthetic lost backpack report, showing the workflow progress tracker, 94% Gemini match score bars, match reasons, and private ownership verification questions](docs/screenshots/03-case-workspace.png)
+
+---
+
 ## Requirement-to-File Mapping
 
 | Requirement                                                       | Implementation File(s)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
